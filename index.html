@@ -1,0 +1,1074 @@
+import { useState, useRef, useCallback, useEffect } from "react";
+
+const SHIFTS = ["6am-2pm","7am-3pm","9am-5pm","11am-7pm","2pm-10pm","3pm-11pm","OFF","VAC"];
+const DAYS = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+const TEAMS_DEF = {
+  "3rd Party Squad": ["Mariana Varela","Naigell Beckford","Nicole Román","Tamara Donaire"],
+  "Seniors / Tier 3": ["Elena Rojas","Isaac Porras","Julian Mena","Naomy Sanchez","Rory Bulgarelli","Stephannie Cunningham","Diego Matamoros","Elliot Navarro","Emerson Hernandez","Sebastian Puerta","Sebastian Rivera","Silvana Suarez","Thimy Gonzalez"],
+  "Tier 2": ["Adrian Navarro","Carlos Alejandro Amador Luna","Carlos Ortiz","Carolina Castro","Daniel Leandro Rojas","David Vogler","Isaac Barrantes Alvarado","Maria Jose Quiros Quiros","Michelle Saborio","Pablo Guzman","Phillip Desanti","Yasser Quiros"],
+};
+const ALL_AGENTS = Object.entries(TEAMS_DEF).flatMap(([team,names])=>names.map(name=>({name,team})));
+
+const SHIFT_HOURS = {
+  "6am-2pm":[6,7,8,9,10,11,12,13],"7am-3pm":[7,8,9,10,11,12,13,14],
+  "9am-5pm":[9,10,11,12,13,14,15,16],"11am-7pm":[11,12,13,14,15,16,17,18],
+  "2pm-10pm":[14,15,16,17,18,19,20,21],"3pm-11pm":[15,16,17,18,19,20,21,22],
+  "OFF":[],"VAC":[]
+};
+
+// Ideal hourly coverage targets
+const IDEAL_PER_HOUR = {
+  6:4,7:8,8:10,9:12,10:14,11:16,12:16,13:14,14:14,15:12,16:10,17:8,18:8,19:6,20:5,21:4,22:2
+};
+
+function getWeekKey(date){const d=new Date(date);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.toISOString().split("T")[0];}
+function weekLabel(wk){const d=new Date(wk);const e=new Date(d);e.setDate(e.getDate()+6);const f=x=>x.toLocaleDateString("en-US",{month:"short",day:"numeric"});return`${f(d)} – ${f(e)}`;}
+
+const PRESET_REQUESTS = [
+  {name:"Nicole Román",Mon:"7am-3pm",Tue:"6am-2pm",Wed:"6am-2pm",Thu:"OFF",Fri:"6am-2pm",Sat:"OFF",Sun:"7am-3pm",note:"Night rehearsals with band"},
+  {name:"Isaac Porras",Mon:"2pm-10pm",Tue:"OFF",Wed:"6am-2pm",Thu:"6am-2pm",Fri:"OFF",Sat:"6am-2pm",Sun:"2pm-10pm",note:"Red days are for college"},
+  {name:"Naomy Sanchez",Mon:"9am-5pm",Tue:"9am-5pm",Wed:"OFF",Thu:"9am-5pm",Fri:"6am-2pm",Sat:"9am-5pm",Sun:"OFF",note:"Uni schedule. Middles to finish missing TCU hours",isStudy:true},
+  {name:"Rory Bulgarelli",Mon:"OFF",Tue:"3pm-11pm",Wed:"2pm-10pm",Thu:null,Fri:"2pm-10pm",Sat:"OFF",Sun:"3pm-11pm",note:"Closing or middles. Day off weekend for family"},
+  {name:"Stephannie Cunningham",Mon:"OFF",Tue:"6am-2pm",Wed:"6am-2pm",Thu:"6am-2pm",Fri:"7am-3pm",Sat:"2pm-10pm",Sun:"OFF",note:"Monday already approved"},
+  {name:"Silvana Suarez",Mon:"9am-5pm",Tue:"9am-5pm",Wed:"7am-3pm",Thu:"6am-2pm",Fri:"6am-2pm",Sat:"OFF",Sun:"OFF",note:"Uni day special request",isStudy:true},
+  {name:"Thimy Gonzalez",Mon:"OFF",Tue:"OFF",Wed:"3pm-11pm",Thu:"3pm-11pm",Fri:"3pm-11pm",Sat:"3pm-11pm",Sun:"3pm-11pm",note:"Nightshift & days together please"},
+  {name:"Carlos Alejandro Amador Luna",Mon:"2pm-10pm",Tue:"2pm-10pm",Wed:"2pm-10pm",Thu:"OFF",Fri:"OFF",Sat:"2pm-10pm",Sun:"2pm-10pm",note:"Wife returns – days off together"},
+  {name:"Carolina Castro",Mon:"OFF",Tue:"6am-2pm",Wed:"6am-2pm",Thu:"6am-2pm",Fri:"6am-2pm",Sat:"6am-2pm",Sun:"OFF",note:"Morning please"},
+  {name:"Daniel Leandro Rojas",Mon:"OFF",Tue:"9am-5pm",Wed:"9am-5pm",Thu:"9am-5pm",Fri:"2pm-10pm",Sat:"OFF",Sun:null},
+  {name:"Maria Jose Quiros Quiros",Mon:"OFF",Tue:"2pm-10pm",Wed:"2pm-10pm",Thu:"OFF",Fri:"6am-2pm",Sat:"6am-2pm",Sun:"6am-2pm"},
+  {name:"Pablo Guzman",Mon:"6am-2pm",Tue:"6am-2pm",Wed:"6am-2pm",Thu:"2pm-10pm",Fri:"OFF",Sat:"OFF",Sun:"6am-2pm"},
+  {name:"Phillip Desanti",Mon:"3pm-11pm",note:"Only Monday filled"},
+];
+
+function loadStore(){
+  try{const r=localStorage.getItem("ba_v4");if(r)return JSON.parse(r);}catch(e){}
+  const agents=ALL_AGENTS.map((a,i)=>({id:`ag${i}`,...a,active:true}));
+  const rweek="2025-04-13";
+  const specialRequests=[];
+  PRESET_REQUESTS.forEach(pr=>{
+    const ag=agents.find(a=>a.name===pr.name);if(!ag)return;
+    DAYS.forEach(day=>{
+      const abbr=day.substring(0,3);const shift=pr[abbr]||null;
+      if(shift&&shift!=="null")specialRequests.push({id:`sr_${Date.now()}_${Math.random()}`,agentId:ag.id,weekKey:rweek,day,requestedShift:shift,note:pr.note||"",status:"pending",isStudy:!!pr.isStudy,fromCSV:false,createdAt:new Date().toISOString()});
+    });
+  });
+  return {
+    users:[{id:"u1",username:"admin",password:"admin123",role:"admin",name:"Admin"},{id:"u2",username:"supervisor",password:"sup123",role:"supervisor",name:"Supervisor"}],
+    agents,schedules:{},specialRequests,
+    studyExceptions:[
+      {id:"se1",agentId:agents.find(a=>a.name==="Naomy Sanchez")?.id,university:"TCU",active:true,preferredShift:"9am-5pm",schedule:[{day:"Wednesday",startHour:"8",endHour:"14"},{day:"Sunday",startHour:"8",endHour:"14"}],note:"TCU hours"},
+      {id:"se2",agentId:agents.find(a=>a.name==="Silvana Suarez")?.id,university:"Uni",active:true,preferredShift:"9am-5pm",schedule:[{day:"Saturday",startHour:"8",endHour:"16"},{day:"Sunday",startHour:"8",endHour:"16"}],note:"Uni days"},
+    ],
+    weeklyHistory:{},calendarEvents:[],theme:"dark",
+  };
+}
+function saveStore(s){try{localStorage.setItem("ba_v4",JSON.stringify(s));}catch(e){}}
+
+// ── THEME TOKENS ──────────────────────────────────────────────────────────────
+function getTheme(mode){
+  if(mode==="light") return {
+    bg:"#F5F0FF",bg2:"#EDE8F7",card:"#FFFFFF",card2:"#F0EBF9",
+    border:"#D8CEED",border2:"#C4B4E4",
+    text:"#1A0A2E",muted:"#6B5B8B",hint:"#A090C0",
+    purple:"#7C3AED",purpleL:"#9B59F5",gold:"#B45309",goldL:"#D97706",
+    green:"#059669",red:"#DC2626",blue:"#0284C7",
+    heatNone:"#EDE8F7",heatLow:"#FEE2E2",heatMid:"#FEF3C7",heatGood:"#D1FAE5",heatPeak:"#A7F3D0",
+  };
+  return {
+    bg:"#15051D",bg2:"#0d0212",card:"#1E0F2E",card2:"#261540",
+    border:"#2E1F3E",border2:"#3D2655",
+    text:"#F4F0F8",muted:"#9580AA",hint:"#5C4070",
+    purple:"#7C3AED",purpleL:"#A78BFA",gold:"#F59E0B",goldL:"#FCD34D",
+    green:"#10B981",red:"#EF4444",blue:"#38BDF8",
+    heatNone:"#0d0212",heatLow:"#3B0A0A",heatMid:"#3B2500",heatGood:"#052E1C",heatPeak:"#065F46",
+  };
+}
+
+const shiftMeta={
+  "6am-2pm":{fg:"#A78BFA",label:"Early"},
+  "7am-3pm":{fg:"#C4B5FD",label:"Morning"},
+  "9am-5pm":{fg:"#38BDF8",label:"Mid"},
+  "11am-7pm":{fg:"#FCD34D",label:"Mid-Late"},
+  "2pm-10pm":{fg:"#FB923C",label:"Evening"},
+  "3pm-11pm":{fg:"#FCA5A5",label:"Night"},
+  "OFF":{fg:"#5C4070",label:"OFF"},
+  "VAC":{fg:"#6EE7B7",label:"VAC"},
+  "":{fg:"#3D2655",label:"—"},
+};
+
+// ── BALANCED AUTO-GENERATE ────────────────────────────────────────────────────
+function autoGenerate(store, weekKey) {
+  const agents = store.agents.filter(a => a.active);
+  const sc = JSON.parse(JSON.stringify(store.schedules));
+  if (!sc[weekKey]) sc[weekKey] = {};
+
+  // Coverage tracker per day/hour
+  const coverage = {};
+  DAYS.forEach(d => { coverage[d] = {}; for(let h=6;h<=22;h++) coverage[d][h]=0; });
+
+  const addCov = (day, shift) => { if(!shift||!SHIFT_HOURS[shift]) return; SHIFT_HOURS[shift].forEach(h => coverage[day][h]++); };
+  const getCovScore = (day, shift) => {
+    if(!shift||!SHIFT_HOURS[shift]||!SHIFT_HOURS[shift].length) return 0;
+    return SHIFT_HOURS[shift].reduce((sum,h)=>{
+      const ideal=IDEAL_PER_HOUR[h]||8; const cur=coverage[day][h]||0;
+      return sum+(cur<ideal?2:cur<ideal*1.5?1:0);
+    },0)/SHIFT_HOURS[shift].length;
+  };
+
+  // Step 1: Lock approved requests first, track coverage
+  agents.forEach(ag => {
+    if(!sc[weekKey][ag.id]) sc[weekKey][ag.id]={};
+    DAYS.forEach(day => {
+      const req = store.specialRequests.find(r=>r.agentId===ag.id&&r.weekKey===weekKey&&r.day===day&&r.status==="approved");
+      if(req){ sc[weekKey][ag.id][day]=req.requestedShift; addCov(day,req.requestedShift); }
+    });
+  });
+
+  // Step 2: Assign pending requests — but cap per shift/day to avoid over-clustering
+  const pendingByDayShift = {};
+  DAYS.forEach(d=>{ pendingByDayShift[d]={}; SHIFTS.forEach(s=>{ pendingByDayShift[d][s]=0; }); });
+  // Count how many approved already on each shift/day
+  agents.forEach(ag=>{
+    DAYS.forEach(day=>{
+      const sh=sc[weekKey][ag.id]?.[day];
+      if(sh&&sh!=="OFF"&&sh!=="VAC") { if(!pendingByDayShift[day][sh]) pendingByDayShift[day][sh]=0; pendingByDayShift[day][sh]++; }
+    });
+  });
+
+  const maxPerShiftPerDay = Math.ceil(agents.length / (SHIFTS.length-2) * 1.4);
+
+  agents.forEach(ag => {
+    if(!sc[weekKey][ag.id]) sc[weekKey][ag.id]={};
+    DAYS.forEach(day => {
+      if(sc[weekKey][ag.id][day]) return; // already set
+      const req = store.specialRequests.find(r=>r.agentId===ag.id&&r.weekKey===weekKey&&r.day===day&&r.status==="pending");
+      if(!req) return;
+      const rs = req.requestedShift;
+      if(rs==="OFF"||rs==="VAC"){ sc[weekKey][ag.id][day]=rs; return; }
+      // Check if this shift is already over-crowded on this day
+      const cnt = pendingByDayShift[day][rs]||0;
+      if(cnt < maxPerShiftPerDay){
+        sc[weekKey][ag.id][day]=rs;
+        addCov(day,rs);
+        pendingByDayShift[day][rs]=(pendingByDayShift[day][rs]||0)+1;
+      } else {
+        // Try to give them a nearby shift that still covers queue
+        const alts = SHIFTS.filter(s=>s!=="OFF"&&s!=="VAC"&&s!==rs);
+        alts.sort((a,b)=>getCovScore(day,b)-getCovScore(day,a));
+        const best=alts[0]||rs;
+        sc[weekKey][ag.id][day]=best;
+        addCov(day,best);
+        pendingByDayShift[day][best]=(pendingByDayShift[day][best]||0)+1;
+      }
+    });
+  });
+
+  // Step 3: Fill remaining unassigned slots to balance coverage
+  agents.forEach(ag => {
+    if(!sc[weekKey][ag.id]) sc[weekKey][ag.id]={};
+    let workDays=0;
+    DAYS.forEach(day=>{const sh=sc[weekKey][ag.id][day];if(sh&&sh!=="OFF"&&sh!=="VAC")workDays++;});
+
+    DAYS.forEach((day,di) => {
+      if(sc[weekKey][ag.id][day]) return;
+      const study = store.studyExceptions.find(e=>e.agentId===ag.id&&e.active);
+      if(study){
+        const blk=study.schedule.find(b=>b.day===day);
+        if(blk){
+          const after=parseInt(blk.endHour);
+          const ok=SHIFTS.filter(s=>s!=="OFF"&&s!=="VAC"&&SHIFT_HOURS[s]?.length&&SHIFT_HOURS[s][0]>=after-1);
+          ok.sort((a,b)=>getCovScore(day,b)-getCovScore(day,a));
+          const pick=ok[0]||study.preferredShift;
+          sc[weekKey][ag.id][day]=pick; addCov(day,pick); workDays++; return;
+        }
+      }
+      // Need roughly 5 work days per agent
+      const remaining=DAYS.length-di;const needed=Math.max(0,5-workDays);
+      if(needed===0&&remaining>needed){ sc[weekKey][ag.id][day]="OFF"; return; }
+      if(remaining<=needed||(workDays<5)){
+        // Pick shift that best fills coverage gap
+        const opts=SHIFTS.filter(s=>s!=="OFF"&&s!=="VAC");
+        opts.sort((a,b)=>getCovScore(day,b)-getCovScore(day,a));
+        const pick=opts[0]||"7am-3pm";
+        sc[weekKey][ag.id][day]=pick; addCov(day,pick); workDays++;
+      } else {
+        sc[weekKey][ag.id][day]="OFF";
+      }
+    });
+  });
+
+  return sc;
+}
+
+// ── HELPERS ───────────────────────────────────────────────────────────────────
+function exportCSV(store, weekKey) {
+  const agents = store.agents.filter(a=>a.active);
+  const schedule = store.schedules[weekKey]||{};
+  const weekDates = DAYS.map((_,i)=>{const d=new Date(weekKey);d.setDate(d.getDate()+i);return d.toLocaleDateString("en-US",{month:"short",day:"numeric"});});
+  const rows=[["Agent","Team",...DAYS.map((d,i)=>`${d} (${weekDates[i]})`)]];
+  const groups={};
+  agents.forEach(a=>{if(!groups[a.team])groups[a.team]=[];groups[a.team].push(a);});
+  Object.entries(groups).forEach(([team,ags])=>{
+    rows.push([`--- ${team} ---`,...Array(7).fill("")]);
+    ags.forEach(ag=>{
+      const agS=schedule[ag.id]||{};
+      rows.push([ag.name,ag.team,...DAYS.map(d=>agS[d]||"NR")]);
+    });
+  });
+  const csv=rows.map(r=>r.map(c=>`"${c}"`).join(",")).join("\n");
+  const blob=new Blob([csv],{type:"text/csv"});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a");a.href=url;a.download=`schedule_${weekKey}.csv`;a.click();URL.revokeObjectURL(url);
+}
+
+// ── APP ───────────────────────────────────────────────────────────────────────
+export default function App(){
+  const [store,setStore]=useState(loadStore);
+  const [session,setSession]=useState(null);
+  const [tab,setTab]=useState("schedule");
+  const T=getTheme(store.theme||"dark");
+  const upd=useCallback(fn=>setStore(prev=>{const next=fn(prev);saveStore(next);return next;}),[]);
+  const toggleTheme=()=>upd(s=>({...s,theme:s.theme==="dark"?"light":"dark"}));
+  if(!session)return <Login users={store.users} onLogin={setSession} T={T} />;
+  return(
+    <div style={{minHeight:"100vh",background:T.bg,fontFamily:"'Montserrat',sans-serif",color:T.text,transition:"background .3s,color .3s"}}>
+      <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
+      <Nav tab={tab} setTab={setTab} session={session} onLogout={()=>setSession(null)} T={T} theme={store.theme||"dark"} toggleTheme={toggleTheme}/>
+      <div style={{maxWidth:1500,margin:"0 auto",padding:"24px 16px"}}>
+        {tab==="schedule"&&<ScheduleTab store={store} upd={upd} T={T}/>}
+        {tab==="requests"&&<RequestsTab store={store} upd={upd} T={T}/>}
+        {tab==="study"&&<StudyTab store={store} upd={upd} T={T}/>}
+        {tab==="agents"&&<AgentsTab store={store} upd={upd} T={T}/>}
+        {tab==="coverage"&&<CoverageTab store={store} upd={upd} T={T}/>}
+        {tab==="history"&&<HistoryTab store={store} T={T}/>}
+        {tab==="calendar"&&<CalendarTab store={store} upd={upd} T={T}/>}
+        {tab==="users"&&session.role==="admin"&&<UsersTab store={store} upd={upd} T={T}/>}
+      </div>
+    </div>
+  );
+}
+
+// ── LOGIN ─────────────────────────────────────────────────────────────────────
+function Login({users,onLogin,T}){
+  const [u,setU]=useState("admin");const [p,setP]=useState("admin123");const [err,setErr]=useState("");
+  const go=()=>{const f=users.find(x=>x.username===u&&x.password===p);f?onLogin(f):setErr("Invalid credentials");};
+  return(
+    <div style={{minHeight:"100vh",background:T.bg,display:"flex",alignItems:"center",justifyContent:"center",fontFamily:"'Montserrat',sans-serif"}}>
+      <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
+      <div style={{width:400,padding:"44px 36px",background:T.card,borderRadius:16,border:`1px solid ${T.border2}`}}>
+        <div style={{textAlign:"center",marginBottom:32}}>
+          <div style={{fontSize:30,fontWeight:800,letterSpacing:-1,marginBottom:6,background:`linear-gradient(90deg,${T.gold},${T.purpleL})`,WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent"}}>BetAnything</div>
+          <div style={{fontSize:12,color:T.muted,letterSpacing:3,textTransform:"uppercase"}}>CS Scheduler</div>
+          <div style={{width:40,height:3,background:`linear-gradient(90deg,${T.gold},${T.purple})`,borderRadius:2,margin:"12px auto 0"}}/>
+        </div>
+        <label style={{fontSize:11,color:T.muted,textTransform:"uppercase",letterSpacing:.5,display:"block",marginBottom:4}}>Username</label>
+        <input value={u} onChange={e=>setU(e.target.value)} onKeyDown={e=>e.key==="Enter"&&go()} style={{width:"100%",padding:"10px",background:T.card2,border:`1px solid ${T.border}`,borderRadius:7,color:T.text,fontSize:13,fontFamily:"inherit",marginBottom:12}}/>
+        <label style={{fontSize:11,color:T.muted,textTransform:"uppercase",letterSpacing:.5,display:"block",marginBottom:4}}>Password</label>
+        <input type="password" value={p} onChange={e=>setP(e.target.value)} onKeyDown={e=>e.key==="Enter"&&go()} style={{width:"100%",padding:"10px",background:T.card2,border:`1px solid ${T.border}`,borderRadius:7,color:T.text,fontSize:13,fontFamily:"inherit",marginBottom:12}}/>
+        {err&&<div style={{background:T.heatLow,color:T.red,padding:"9px 12px",borderRadius:7,fontSize:12,marginBottom:12}}>{err}</div>}
+        <button onClick={go} style={{width:"100%",padding:"12px",background:`linear-gradient(135deg,${T.gold},#D97706)`,border:"none",borderRadius:8,color:"#15051D",fontWeight:800,fontSize:14,cursor:"pointer",fontFamily:"inherit"}}>Sign In →</button>
+        <div style={{textAlign:"center",marginTop:12,fontSize:11,color:T.hint}}>admin/admin123 · supervisor/sup123</div>
+      </div>
+    </div>
+  );
+}
+
+// ── NAV ───────────────────────────────────────────────────────────────────────
+function Nav({tab,setTab,session,onLogout,T,theme,toggleTheme}){
+  const tabs=[{id:"schedule",l:"📅 Schedule"},{id:"requests",l:"📋 Requests"},{id:"study",l:"🎓 Study"},{id:"coverage",l:"📊 Coverage"},{id:"agents",l:"👥 Agents"},{id:"history",l:"🗂 History"},{id:"calendar",l:"🗓 Calendar"}];
+  if(session.role==="admin")tabs.push({id:"users",l:"🔑 Users"});
+  return(
+    <div style={{background:T.bg2,borderBottom:`1px solid ${T.border}`,display:"flex",alignItems:"center",padding:"0 16px",overflowX:"auto",gap:2}}>
+      <div style={{fontSize:15,fontWeight:800,marginRight:16,whiteSpace:"nowrap",padding:"14px 0",background:`linear-gradient(90deg,${T.gold},${T.purpleL})`,WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent"}}>BA Scheduler</div>
+      {tabs.map(t=>(
+        <button key={t.id} onClick={()=>setTab(t.id)} style={{padding:"14px 12px",background:"none",border:"none",borderBottom:tab===t.id?`2px solid ${T.gold}`:"2px solid transparent",color:tab===t.id?T.gold:T.muted,fontWeight:tab===t.id?700:500,fontSize:12,cursor:"pointer",whiteSpace:"nowrap",fontFamily:"inherit"}}>{t.l}</button>
+      ))}
+      <div style={{marginLeft:"auto",display:"flex",alignItems:"center",gap:8,padding:"10px 0"}}>
+        <button onClick={toggleTheme} title="Toggle theme" style={{padding:"6px 10px",background:T.card2,border:`1px solid ${T.border}`,borderRadius:7,cursor:"pointer",fontSize:14,color:T.text}}>{theme==="dark"?"☀️":"🌙"}</button>
+        <span style={{fontSize:12,color:T.muted}}>{session.name}</span>
+        <button onClick={onLogout} style={{padding:"5px 12px",background:"transparent",border:`1px solid ${T.border2}`,borderRadius:6,color:T.muted,fontSize:11,cursor:"pointer",fontFamily:"inherit"}}>Logout</button>
+      </div>
+    </div>
+  );
+}
+
+// ── REUSABLES ─────────────────────────────────────────────────────────────────
+const Chip=({children,color="purple",T})=>{
+  const map={purple:{bg:"#2D1B5E",fg:"#A78BFA"},gold:{bg:"#3B2500",fg:"#F59E0B"},green:{bg:"#052E1C",fg:"#10B981"},red:{bg:"#3B0A0A",fg:"#EF4444"},gray:{bg:"#261540",fg:"#9580AA"},blue:{bg:"#0C2035",fg:"#38BDF8"}};
+  const t=map[color]||map.gray;
+  return <span style={{background:t.bg,color:t.fg,padding:"2px 8px",borderRadius:4,fontSize:11,fontWeight:700}}>{children}</span>;
+};
+const Btn=({children,onClick,variant="primary",style:sx={},disabled=false,T})=>{
+  const v={primary:{background:`linear-gradient(135deg,#7C3AED,#A78BFA)`,color:"#fff",border:"none"},gold:{background:`linear-gradient(135deg,#F59E0B,#D97706)`,color:"#15051D",border:"none",fontWeight:800},ghost:{background:"transparent",color:T?.muted||"#9580AA",border:`1px solid ${T?.border2||"#3D2655"}`},danger:{background:"#3B0A0A",color:"#EF4444",border:"1px solid #7F1D1D"},success:{background:"#052E1C",color:"#10B981",border:"1px solid #065F46"}};
+  return <button onClick={disabled?undefined:onClick} style={{padding:"8px 16px",borderRadius:7,fontSize:12,fontWeight:600,cursor:disabled?"not-allowed":"pointer",fontFamily:"inherit",opacity:disabled?0.4:1,...v[variant],...sx}}>{children}</button>;
+};
+const Fld=({label,T,children})=>(
+  <div style={{marginBottom:10}}>
+    {label&&<label style={{fontSize:11,color:T.muted,textTransform:"uppercase",letterSpacing:.5,display:"block",marginBottom:4}}>{label}</label>}
+    {children}
+  </div>
+);
+const Sel=({value,onChange,opts,T,style:sx={}})=>(
+  <select value={value} onChange={e=>onChange(e.target.value)} style={{width:"100%",padding:"9px 10px",background:T.card2,border:`1px solid ${T.border}`,borderRadius:7,color:T.text,fontSize:13,fontFamily:"inherit",...sx}}>
+    {opts.map(o=><option key={o.v??o} value={o.v??o}>{o.l??o}</option>)}
+  </select>
+);
+const Inp2=({value,onChange,type="text",placeholder,T,style:sx={}})=>(
+  <input type={type} value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder} style={{width:"100%",padding:"9px 10px",background:T.card2,border:`1px solid ${T.border}`,borderRadius:7,color:T.text,fontSize:13,fontFamily:"inherit",...sx}}/>
+);
+const Card2=({children,T,style:sx={}})=><div style={{background:T.card,border:`1px solid ${T.border}`,borderRadius:12,padding:"18px 20px",...sx}}>{children}</div>;
+
+// ── SHIFT CELL ────────────────────────────────────────────────────────────────
+function ShiftCell({value="",onChange,hasRequest=false,isStudy=false,T}){
+  const fg=shiftMeta[value]?.fg||T.hint;
+  const bg=value&&value!=="OFF"&&value!=="VAC"?fg+"18":T.card2;
+  return(
+    <td style={{padding:"3px 2px",position:"relative"}}>
+      {hasRequest&&<span style={{position:"absolute",top:2,right:3,width:5,height:5,borderRadius:"50%",background:isStudy?"#38BDF8":"#F59E0B",zIndex:2,pointerEvents:"none"}}/>}
+      <select value={value} onChange={e=>onChange(e.target.value)} style={{width:"100%",padding:"5px 3px",background:bg,border:`1px solid ${hasRequest?(isStudy?"#1E3A5F":"#78350F"):T.border}`,borderRadius:5,color:fg,fontSize:11,fontFamily:"inherit",fontWeight:600,cursor:"pointer",textAlign:"center",appearance:"none"}}>
+        <option value="">—</option>
+        {SHIFTS.map(s=><option key={s} value={s}>{s}</option>)}
+      </select>
+    </td>
+  );
+}
+
+// ── SCHEDULE TAB ──────────────────────────────────────────────────────────────
+function ScheduleTab({store,upd,T}){
+  const [weekKey,setWeekKey]=useState("2025-04-13");
+  const [filterTeam,setFilterTeam]=useState("All");
+  const [msg,setMsg]=useState("");
+  const [showReqPanel,setShowReqPanel]=useState(false);
+  const [reqForm,setReqForm]=useState({agentId:"",day:"Monday",requestedShift:"OFF",note:""});
+
+  const schedule=store.schedules[weekKey]||{};
+  const weekDates=DAYS.map((_,i)=>{const d=new Date(weekKey);d.setDate(d.getDate()+i);return d.toLocaleDateString("en-US",{month:"short",day:"numeric"});});
+  const setShift=(agId,day,val)=>upd(s=>{const sc=JSON.parse(JSON.stringify(s.schedules));if(!sc[weekKey])sc[weekKey]={};if(!sc[weekKey][agId])sc[weekKey][agId]={};sc[weekKey][agId][day]=val;return{...s,schedules:sc};});
+  const getReq=(agId,day)=>store.specialRequests.find(r=>r.agentId===agId&&r.weekKey===weekKey&&r.day===day&&r.status!=="rejected");
+
+  const doAutoGen=()=>{
+    upd(s=>{
+      const sc=autoGenerate(s,weekKey);
+      const hist={...s.weeklyHistory};
+      if(!hist[weekKey])hist[weekKey]={generated:new Date().toISOString()};
+      hist[weekKey].snapshot=sc[weekKey];
+      return{...s,schedules:sc,weeklyHistory:hist};
+    });
+    setMsg("✓ Balanced schedule generated! Requests respected where coverage allowed.");
+    setTimeout(()=>setMsg(""),5000);
+  };
+
+  const addReq=()=>{
+    if(!reqForm.agentId)return;
+    upd(s=>({...s,specialRequests:[...s.specialRequests,{...reqForm,id:"sr"+Date.now(),weekKey,status:"pending",fromCSV:false,createdAt:new Date().toISOString()}]}));
+    setReqForm(f=>({...f,note:""}));
+    setMsg("✓ Request added for this week.");setTimeout(()=>setMsg(""),3000);
+  };
+
+  const prevW=()=>{const d=new Date(weekKey);d.setDate(d.getDate()-7);setWeekKey(getWeekKey(d));};
+  const nextW=()=>{const d=new Date(weekKey);d.setDate(d.getDate()+7);setWeekKey(getWeekKey(d));};
+
+  const groups={};
+  store.agents.filter(a=>a.active&&(filterTeam==="All"||a.team===filterTeam)).forEach(a=>{if(!groups[a.team])groups[a.team]=[];groups[a.team].push(a);});
+
+  const weekReqs=store.specialRequests.filter(r=>r.weekKey===weekKey);
+
+  return(
+    <div>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:16,flexWrap:"wrap",gap:12}}>
+        <div>
+          <h2 style={{fontSize:20,fontWeight:800,color:T.text}}>Weekly Schedule</h2>
+          <div style={{fontSize:12,color:T.muted}}>{weekLabel(weekKey)}</div>
+        </div>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+          <Btn onClick={prevW} variant="ghost" T={T}>◀ Prev</Btn>
+          <span style={{padding:"8px 14px",background:T.card2,border:`1px solid ${T.border2}`,borderRadius:7,fontSize:12,fontWeight:700,color:T.gold}}>{weekKey}</span>
+          <Btn onClick={nextW} variant="ghost" T={T}>Next ▶</Btn>
+          <Sel value={filterTeam} onChange={setFilterTeam} T={T} opts={["All",...Object.keys(TEAMS_DEF)]} style={{width:"auto",padding:"8px 10px"}}/>
+          <Btn onClick={()=>setShowReqPanel(!showReqPanel)} variant={showReqPanel?"success":"ghost"} T={T}>📋 {showReqPanel?"Hide":"Add Request"}</Btn>
+          <Btn onClick={doAutoGen} variant="gold" T={T}>⚡ Auto-Generate</Btn>
+          <Btn onClick={()=>exportCSV(store,weekKey)} variant="ghost" T={T}>⬇ Export CSV</Btn>
+        </div>
+      </div>
+
+      {msg&&<div style={{background:T.heatGood,border:`1px solid ${T.green}`,color:T.green,padding:"10px 14px",borderRadius:8,marginBottom:14,fontSize:13}}>{msg}</div>}
+
+      {/* Inline Request Panel */}
+      {showReqPanel&&(
+        <Card2 T={T} style={{marginBottom:16,borderLeft:`3px solid ${T.gold}`}}>
+          <div style={{fontSize:13,fontWeight:700,color:T.text,marginBottom:12}}>Add Special Request — Week of {weekKey}</div>
+          <div style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"flex-end"}}>
+            <div style={{flex:"1 1 180px"}}>
+              <label style={{fontSize:11,color:T.muted,display:"block",marginBottom:4}}>AGENT</label>
+              <Sel value={reqForm.agentId} onChange={v=>setReqForm(f=>({...f,agentId:v}))} T={T} opts={[{v:"",l:"Select agent…"},...store.agents.filter(a=>a.active).map(a=>({v:a.id,l:a.name}))]}/>
+            </div>
+            <div style={{flex:"0 1 130px"}}>
+              <label style={{fontSize:11,color:T.muted,display:"block",marginBottom:4}}>DAY</label>
+              <Sel value={reqForm.day} onChange={v=>setReqForm(f=>({...f,day:v}))} T={T} opts={DAYS}/>
+            </div>
+            <div style={{flex:"0 1 130px"}}>
+              <label style={{fontSize:11,color:T.muted,display:"block",marginBottom:4}}>SHIFT</label>
+              <Sel value={reqForm.requestedShift} onChange={v=>setReqForm(f=>({...f,requestedShift:v}))} T={T} opts={SHIFTS}/>
+            </div>
+            <div style={{flex:"1 1 200px"}}>
+              <label style={{fontSize:11,color:T.muted,display:"block",marginBottom:4}}>NOTE</label>
+              <Inp2 value={reqForm.note} onChange={v=>setReqForm(f=>({...f,note:v}))} placeholder="Reason…" T={T}/>
+            </div>
+            <Btn onClick={addReq} variant="gold" T={T}>Add</Btn>
+          </div>
+          {weekReqs.length>0&&(
+            <div style={{marginTop:12,borderTop:`1px solid ${T.border}`,paddingTop:10}}>
+              <div style={{fontSize:11,color:T.muted,marginBottom:6}}>REQUESTS THIS WEEK ({weekReqs.length})</div>
+              <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+                {weekReqs.map(r=>{
+                  const ag=store.agents.find(a=>a.id===r.agentId);
+                  const m=shiftMeta[r.requestedShift]||shiftMeta[""];
+                  return(
+                    <span key={r.id} style={{background:T.card2,border:`1px solid ${T.border}`,borderRadius:6,padding:"4px 8px",fontSize:11,display:"flex",alignItems:"center",gap:6}}>
+                      <span style={{color:T.text,fontWeight:600}}>{ag?.name.split(" ")[0]}</span>
+                      <span style={{color:T.muted}}>{r.day.substring(0,3)}</span>
+                      <span style={{color:m.fg,fontWeight:700}}>{r.requestedShift}</span>
+                      <span style={{background:r.status==="approved"?"#052E1C":r.status==="rejected"?"#3B0A0A":T.card,color:r.status==="approved"?T.green:r.status==="rejected"?T.red:T.muted,borderRadius:3,padding:"1px 5px",fontSize:10}}>{r.status}</span>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </Card2>
+      )}
+
+      <div style={{overflowX:"auto"}}>
+        <table style={{width:"100%",borderCollapse:"collapse",fontSize:12,minWidth:900}}>
+          <thead>
+            <tr style={{background:T.bg2}}>
+              <th style={{padding:"10px 12px",textAlign:"left",color:T.muted,fontWeight:600,borderBottom:`1px solid ${T.border}`,width:190}}>Agent</th>
+              <th style={{padding:"10px 4px",width:30,borderBottom:`1px solid ${T.border}`}}></th>
+              {DAYS.map((d,i)=>(
+                <th key={d} style={{padding:"8px 4px",textAlign:"center",borderBottom:`1px solid ${T.border}`,minWidth:108}}>
+                  <div style={{color:T.gold,fontWeight:700}}>{d.substring(0,3).toUpperCase()}</div>
+                  <div style={{fontSize:10,color:T.muted,fontWeight:400}}>{weekDates[i]}</div>
+                </th>
+              ))}
+              <th style={{padding:"8px 6px",textAlign:"center",color:T.muted,fontWeight:600,borderBottom:`1px solid ${T.border}`,fontSize:10,width:54}}>Days</th>
+            </tr>
+          </thead>
+          <tbody>
+            {Object.entries(groups).map(([team,ags])=>(
+              <>
+                <tr key={`h_${team}`}>
+                  <td colSpan={10} style={{padding:"7px 12px",background:T.card2,color:T.purpleL,fontWeight:700,fontSize:11,letterSpacing:1,textTransform:"uppercase",borderTop:`1px solid ${T.border2}`}}>
+                    {team} <span style={{color:T.hint,fontWeight:400}}>({ags.length})</span>
+                  </td>
+                </tr>
+                {ags.map(ag=>{
+                  const agS=schedule[ag.id]||{};
+                  const hasAnyReq=store.specialRequests.some(r=>r.agentId===ag.id&&r.weekKey===weekKey);
+                  const isNR=!hasAnyReq;
+                  const hasStudy=store.studyExceptions.some(e=>e.agentId===ag.id&&e.active);
+                  const workDays=DAYS.filter(d=>agS[d]&&agS[d]!=="OFF"&&agS[d]!=="VAC").length;
+                  return(
+                    <tr key={ag.id} style={{borderBottom:`1px solid ${T.border}`}}>
+                      <td style={{padding:"6px 12px",fontWeight:600,color:T.text,whiteSpace:"nowrap"}}>
+                        {ag.name}
+                        {isNR&&<span style={{marginLeft:5,fontSize:9,background:T.card2,color:T.hint,padding:"1px 4px",borderRadius:3,border:`1px solid ${T.border}`}}>NR</span>}
+                      </td>
+                      <td style={{padding:"6px 4px",textAlign:"center",fontSize:12}}>{hasStudy?"🎓":""}</td>
+                      {DAYS.map(day=>{
+                        const req=getReq(ag.id,day);
+                        const isStudyBlock=store.studyExceptions.some(e=>e.agentId===ag.id&&e.active&&e.schedule.find(b=>b.day===day));
+                        return <ShiftCell key={day} value={agS[day]||""} onChange={v=>setShift(ag.id,day,v)} hasRequest={!!req} isStudy={isStudyBlock} T={T}/>;
+                      })}
+                      <td style={{padding:"6px",textAlign:"center",fontWeight:700,fontSize:13,color:workDays>=5?T.green:workDays>=3?T.gold:T.red}}>{workDays}</td>
+                    </tr>
+                  );
+                })}
+              </>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div style={{marginTop:12,display:"flex",gap:12,flexWrap:"wrap",alignItems:"center"}}>
+        {Object.entries(shiftMeta).filter(([k])=>k).map(([s,m])=>(
+          <div key={s} style={{display:"flex",alignItems:"center",gap:5,fontSize:11,color:T.muted}}>
+            <span style={{width:10,height:10,borderRadius:2,background:m.fg,display:"inline-block"}}/>{s}
+          </div>
+        ))}
+        <span style={{display:"flex",alignItems:"center",gap:5,fontSize:11,color:T.muted}}><span style={{width:6,height:6,borderRadius:"50%",background:T.gold,display:"inline-block"}}/> Request</span>
+        <span style={{display:"flex",alignItems:"center",gap:5,fontSize:11,color:T.muted}}><span style={{width:6,height:6,borderRadius:"50%",background:T.blue,display:"inline-block"}}/> Study block</span>
+        <span style={{fontSize:11,color:T.hint,marginLeft:"auto"}}>NR = Non-Requested · 🎓 = Study exception active</span>
+      </div>
+    </div>
+  );
+}
+
+// ── REQUESTS TAB ──────────────────────────────────────────────────────────────
+function RequestsTab({store,upd,T}){
+  const [form,setForm]=useState({agentId:"",weekKey:"2025-04-13",day:"Monday",requestedShift:"OFF",note:""});
+  const [csvMsg,setCsvMsg]=useState(""); const fileRef=useRef();
+  const [filterWk,setFilterWk]=useState("all");
+  const getAgent=id=>store.agents.find(a=>a.id===id);
+  const weeks=[...new Set(store.specialRequests.map(r=>r.weekKey))].sort().reverse();
+  const addReq=()=>{if(!form.agentId)return;upd(s=>({...s,specialRequests:[...s.specialRequests,{...form,id:"sr"+Date.now(),fromCSV:false,status:"pending",createdAt:new Date().toISOString()}]}));setForm(f=>({...f,note:""}));};
+  const setStatus=(id,status)=>upd(s=>({...s,specialRequests:s.specialRequests.map(r=>r.id===id?{...r,status}:r)}));
+  const del=id=>upd(s=>({...s,specialRequests:s.specialRequests.filter(r=>r.id!==id)}));
+  const handleFile=e=>{
+    const file=e.target.files[0];if(!file)return;
+    const reader=new FileReader();
+    reader.onload=ev=>{
+      const text=ev.target.result;const lines=text.split("\n").filter(l=>l.trim());
+      if(lines.length<2){setCsvMsg("⚠ Empty file.");return;}
+      const hdr=lines[0].split(",").map(h=>h.trim().replace(/"/g,"").toLowerCase());
+      const nI=hdr.findIndex(h=>h.includes("name")||h.includes("agent"));
+      const dI=hdr.findIndex(h=>h.includes("day"));
+      const sI=hdr.findIndex(h=>h.includes("shift")||h.includes("request"));
+      const ntI=hdr.findIndex(h=>h.includes("note")||h.includes("reason"));
+      const wI=hdr.findIndex(h=>h.includes("week"));
+      let count=0;const newR=[];
+      for(let i=1;i<lines.length;i++){
+        const cols=lines[i].split(",").map(c=>c.trim().replace(/^"|"$/g,""));
+        const rawName=cols[nI]||"";if(!rawName)continue;
+        const ag=store.agents.find(a=>a.name.toLowerCase().includes(rawName.toLowerCase())||rawName.toLowerCase().includes(a.name.split(" ")[0].toLowerCase()));
+        if(!ag)continue;
+        const day=DAYS.find(d=>d.toLowerCase().startsWith((cols[dI]||"").toLowerCase().substring(0,3)))||"Monday";
+        const shift=SHIFTS.find(s=>s.toLowerCase()===(cols[sI]||"").toLowerCase())||"OFF";
+        newR.push({id:"sr"+Date.now()+"_"+i,agentId:ag.id,weekKey:cols[wI]||getWeekKey(new Date()),day,requestedShift:shift,note:cols[ntI]||"",status:"pending",fromCSV:true,createdAt:new Date().toISOString()});
+        count++;
+      }
+      upd(s=>({...s,specialRequests:[...s.specialRequests,...newR]}));
+      setCsvMsg(`✓ Imported ${count} requests.`);setTimeout(()=>setCsvMsg(""),4000);
+    };
+    reader.readAsText(file);e.target.value="";
+  };
+  const shown=store.specialRequests.filter(r=>filterWk==="all"||r.weekKey===filterWk);
+  const grouped={};shown.forEach(r=>{const k=r.weekKey||"?";if(!grouped[k])grouped[k]=[];grouped[k].push(r);});
+  return(
+    <div>
+      <h2 style={{fontSize:20,fontWeight:800,color:T.text,marginBottom:4}}>Special Requests</h2>
+      <div style={{fontSize:12,color:T.muted,marginBottom:20}}>Manage and review all agent shift requests</div>
+      <div style={{display:"grid",gridTemplateColumns:"320px 1fr",gap:16,marginBottom:24}}>
+        <Card2 T={T}>
+          <div style={{fontSize:14,fontWeight:700,marginBottom:14,color:T.text}}>Add Request</div>
+          <Fld label="Agent" T={T}><Sel value={form.agentId} onChange={v=>setForm(f=>({...f,agentId:v}))} T={T} opts={[{v:"",l:"Select…"},...store.agents.filter(a=>a.active).map(a=>({v:a.id,l:a.name}))]}/></Fld>
+          <Fld label="Week" T={T}><Inp2 type="date" value={form.weekKey} onChange={v=>setForm(f=>({...f,weekKey:getWeekKey(new Date(v))})) } T={T}/></Fld>
+          <Fld label="Day" T={T}><Sel value={form.day} onChange={v=>setForm(f=>({...f,day:v}))} T={T} opts={DAYS}/></Fld>
+          <Fld label="Shift" T={T}><Sel value={form.requestedShift} onChange={v=>setForm(f=>({...f,requestedShift:v}))} T={T} opts={SHIFTS}/></Fld>
+          <Fld label="Note" T={T}><textarea value={form.note} onChange={e=>setForm(f=>({...f,note:e.target.value}))} rows={2} style={{width:"100%",padding:"9px",background:T.card2,border:`1px solid ${T.border}`,borderRadius:7,color:T.text,fontSize:13,resize:"none",fontFamily:"inherit"}}/></Fld>
+          <Btn onClick={addReq} variant="gold" T={T} style={{width:"100%"}}>Add Request</Btn>
+        </Card2>
+        <Card2 T={T}>
+          <div style={{fontSize:14,fontWeight:700,marginBottom:10,color:T.text}}>Import CSV / XLSX</div>
+          <div style={{fontSize:12,color:T.muted,marginBottom:10,lineHeight:1.8}}>Upload a <strong style={{color:T.text}}>Schedule Request</strong> file.<br/>Columns: <code style={{color:T.purpleL}}>Agent Name, Day, Shift, Note</code> + optional <code style={{color:T.purpleL}}>Week</code></div>
+          {csvMsg&&<div style={{background:T.heatGood,color:T.green,padding:"8px 12px",borderRadius:6,fontSize:12,marginBottom:10}}>{csvMsg}</div>}
+          <input ref={fileRef} type="file" accept=".csv,.xlsx" onChange={handleFile} style={{display:"none"}}/>
+          <Btn onClick={()=>fileRef.current.click()} variant="primary" T={T}>📂 Upload File</Btn>
+          <div style={{marginTop:16}}>
+            <label style={{fontSize:11,color:T.muted,display:"block",marginBottom:6}}>FILTER BY WEEK</label>
+            <Sel value={filterWk} onChange={setFilterWk} T={T} style={{width:"auto"}} opts={[{v:"all",l:"All weeks"},...weeks.map(w=>({v:w,l:`${w} — ${weekLabel(w)}`))]]}/>
+          </div>
+        </Card2>
+      </div>
+      {Object.entries(grouped).sort((a,b)=>b[0].localeCompare(a[0])).map(([wk,reqs])=>(
+        <div key={wk} style={{marginBottom:22}}>
+          <div style={{fontSize:13,fontWeight:700,color:T.gold,marginBottom:10}}>📅 {wk} — {weekLabel(wk)} <Chip color="gray" T={T}>{reqs.length} requests</Chip></div>
+          <div style={{overflowX:"auto"}}>
+            <table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}>
+              <thead><tr style={{background:T.bg2}}>{["Agent","Team","Day","Requested","Note","Source","Status",""].map(h=><th key={h} style={{padding:"8px 10px",textAlign:"left",color:T.muted,fontWeight:600,borderBottom:`1px solid ${T.border}`}}>{h}</th>)}</tr></thead>
+              <tbody>
+                {reqs.map(r=>{const ag=getAgent(r.agentId);const m=shiftMeta[r.requestedShift]||shiftMeta[""];return(
+                  <tr key={r.id} style={{borderBottom:`1px solid ${T.border}`}}>
+                    <td style={{padding:"8px 10px",fontWeight:600,color:T.text}}>{ag?.name||"?"}</td>
+                    <td style={{padding:"8px 10px",fontSize:11,color:T.muted}}>{ag?.team||""}</td>
+                    <td style={{padding:"8px 10px",color:T.text}}>{r.day}</td>
+                    <td style={{padding:"8px 10px"}}><span style={{background:m.fg+"22",color:m.fg,padding:"2px 8px",borderRadius:4,fontWeight:700,fontSize:11}}>{r.requestedShift}</span></td>
+                    <td style={{padding:"8px 10px",color:T.muted,fontSize:11,maxWidth:160,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}} title={r.note}>{r.note||"—"}</td>
+                    <td style={{padding:"8px 10px"}}>{r.fromCSV?<Chip color="gold" T={T}>CSV</Chip>:<Chip color="gray" T={T}>Manual</Chip>}</td>
+                    <td style={{padding:"8px 6px"}}>
+                      <select value={r.status} onChange={e=>setStatus(r.id,e.target.value)} style={{padding:"4px 8px",background:r.status==="approved"?"#052E1C":r.status==="rejected"?"#3B0A0A":T.card2,border:`1px solid ${T.border}`,borderRadius:4,color:r.status==="approved"?T.green:r.status==="rejected"?T.red:T.text,fontSize:11,fontFamily:"inherit"}}>
+                        <option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option>
+                      </select>
+                    </td>
+                    <td style={{padding:"8px 6px"}}><Btn onClick={()=>del(r.id)} variant="danger" T={T} style={{padding:"3px 8px",fontSize:10}}>✕</Btn></td>
+                  </tr>
+                );})}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
+      {shown.length===0&&<div style={{textAlign:"center",color:T.hint,padding:48,fontSize:14}}>No requests found.</div>}
+    </div>
+  );
+}
+
+// ── STUDY TAB ─────────────────────────────────────────────────────────────────
+function StudyTab({store,upd,T}){
+  const blank={agentId:"",university:"",active:true,preferredShift:"3pm-11pm",schedule:[{day:"Monday",startHour:"8",endHour:"12"}],note:""};
+  const [form,setForm]=useState(blank);const [editId,setEditId]=useState(null);
+  const submit=()=>{if(!form.agentId||!form.university)return;upd(s=>({...s,studyExceptions:[...s.studyExceptions.filter(e=>e.id!==editId),{...form,id:editId||"se"+Date.now(),createdAt:new Date().toISOString()}]}));setForm(blank);setEditId(null);};
+  const edit=ex=>{setForm({...ex});setEditId(ex.id);};
+  const del=id=>upd(s=>({...s,studyExceptions:s.studyExceptions.filter(e=>e.id!==id)}));
+  const toggle=id=>upd(s=>({...s,studyExceptions:s.studyExceptions.map(e=>e.id===id?{...e,active:!e.active}:e)}));
+  const addDay=()=>setForm(f=>({...f,schedule:[...f.schedule,{day:"Monday",startHour:"8",endHour:"12"}]}));
+  const removeDay=i=>setForm(f=>({...f,schedule:f.schedule.filter((_,j)=>j!==i)}));
+  const updDay=(i,k,v)=>setForm(f=>({...f,schedule:f.schedule.map((s,j)=>j===i?{...s,[k]:v}:s)}));
+  const getAg=id=>store.agents.find(a=>a.id===id);
+  return(
+    <div>
+      <h2 style={{fontSize:20,fontWeight:800,color:T.text,marginBottom:4}}>Study Exceptions</h2>
+      <div style={{fontSize:12,color:T.muted,marginBottom:20}}>Class schedules — auto-generate assigns compatible shifts around blocked hours</div>
+      <div style={{display:"grid",gridTemplateColumns:"360px 1fr",gap:16}}>
+        <Card2 T={T}>
+          <div style={{fontSize:14,fontWeight:700,marginBottom:14,color:T.text}}>{editId?"Edit":"Add"} Exception</div>
+          <Fld label="Agent" T={T}><Sel value={form.agentId} onChange={v=>setForm(f=>({...f,agentId:v}))} T={T} opts={[{v:"",l:"Select…"},...store.agents.filter(a=>a.active).map(a=>({v:a.id,l:a.name}))]}/></Fld>
+          <Fld label="University" T={T}><Inp2 value={form.university} onChange={v=>setForm(f=>({...f,university:v}))} placeholder="UCR, TEC…" T={T}/></Fld>
+          <Fld label="Preferred work shift" T={T}><Sel value={form.preferredShift} onChange={v=>setForm(f=>({...f,preferredShift:v}))} T={T} opts={SHIFTS.filter(s=>s!=="OFF"&&s!=="VAC")}/></Fld>
+          <div style={{marginBottom:10}}>
+            <div style={{display:"flex",justifyContent:"space-between",marginBottom:6}}>
+              <label style={{fontSize:11,color:T.muted,textTransform:"uppercase",letterSpacing:.5}}>Class blocks</label>
+              <Btn onClick={addDay} variant="ghost" T={T} style={{padding:"3px 10px",fontSize:11}}>+ Add</Btn>
+            </div>
+            {form.schedule.map((s,i)=>(
+              <div key={i} style={{display:"flex",gap:6,marginBottom:6,alignItems:"center"}}>
+                <select value={s.day} onChange={e=>updDay(i,"day",e.target.value)} style={{flex:1,padding:"6px",background:T.card2,border:`1px solid ${T.border}`,borderRadius:5,color:T.text,fontSize:11,fontFamily:"inherit"}}>{DAYS.map(d=><option key={d}>{d}</option>)}</select>
+                <input type="number" min={6} max={22} value={s.startHour} onChange={e=>updDay(i,"startHour",e.target.value)} style={{width:46,padding:"6px",background:T.card2,border:`1px solid ${T.border}`,borderRadius:5,color:T.text,fontSize:11,fontFamily:"inherit"}}/>
+                <span style={{color:T.muted,fontSize:11}}>→</span>
+                <input type="number" min={6} max={23} value={s.endHour} onChange={e=>updDay(i,"endHour",e.target.value)} style={{width:46,padding:"6px",background:T.card2,border:`1px solid ${T.border}`,borderRadius:5,color:T.text,fontSize:11,fontFamily:"inherit"}}/>
+                <button onClick={()=>removeDay(i)} style={{background:"none",border:"none",color:T.red,cursor:"pointer",fontSize:16}}>×</button>
+              </div>
+            ))}
+          </div>
+          <Fld label="Notes" T={T}><textarea value={form.note} onChange={e=>setForm(f=>({...f,note:e.target.value}))} rows={2} style={{width:"100%",padding:"9px",background:T.card2,border:`1px solid ${T.border}`,borderRadius:7,color:T.text,fontSize:13,resize:"none",fontFamily:"inherit"}}/></Fld>
+          <div style={{display:"flex",gap:8}}>
+            <Btn onClick={submit} variant="gold" T={T}>{editId?"Update":"Add"}</Btn>
+            {editId&&<Btn onClick={()=>{setForm(blank);setEditId(null);}} variant="ghost" T={T}>Cancel</Btn>}
+          </div>
+        </Card2>
+        <div>
+          {store.studyExceptions.length===0&&<div style={{textAlign:"center",color:T.hint,padding:60}}>No exceptions yet.</div>}
+          {store.studyExceptions.map(ex=>{const ag=getAg(ex.agentId);return(
+            <Card2 key={ex.id} T={T} style={{marginBottom:12,opacity:ex.active?1:0.55,borderLeft:`3px solid ${ex.active?T.blue:T.border}`}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:8}}>
+                <div><span style={{fontWeight:700,color:T.text}}>{ag?.name||"?"}</span><span style={{marginLeft:8,fontSize:11,color:T.muted}}>{ag?.team}</span></div>
+                <div style={{display:"flex",gap:6}}>
+                  <Chip color={ex.active?"blue":"gray"} T={T}>{ex.active?"Active":"Off"}</Chip>
+                  <Btn onClick={()=>toggle(ex.id)} variant="ghost" T={T} style={{padding:"2px 8px",fontSize:10}}>{ex.active?"Pause":"Enable"}</Btn>
+                  <Btn onClick={()=>edit(ex)} variant="ghost" T={T} style={{padding:"2px 8px",fontSize:10}}>Edit</Btn>
+                  <Btn onClick={()=>del(ex.id)} variant="danger" T={T} style={{padding:"2px 8px",fontSize:10}}>Del</Btn>
+                </div>
+              </div>
+              <div style={{fontSize:12,marginBottom:8}}>🎓 <strong style={{color:T.text}}>{ex.university}</strong> · Preferred: <Chip color="purple" T={T}>{ex.preferredShift}</Chip></div>
+              <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{ex.schedule.map((s,i)=><span key={i} style={{background:T.card2,padding:"3px 9px",borderRadius:5,fontSize:11,color:T.blue}}>{s.day.substring(0,3)} {s.startHour}:00–{s.endHour}:00</span>)}</div>
+              {ex.note&&<div style={{marginTop:6,fontSize:11,color:T.muted}}>{ex.note}</div>}
+            </Card2>
+          );})}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── COVERAGE TAB ──────────────────────────────────────────────────────────────
+function CoverageTab({store,T}){
+  const [weekKey,setWeekKey]=useState("2025-04-13");
+  const schedule=store.schedules[weekKey]||{};
+  const agents=store.agents.filter(a=>a.active);
+  const weekDates=DAYS.map((_,i)=>{const d=new Date(weekKey);d.setDate(d.getDate()+i);return d.toLocaleDateString("en-US",{month:"short",day:"numeric"});});
+  const hours=Array.from({length:17},(_,i)=>i+6);
+  const [tooltip,setTooltip]=useState(null);
+  const [view,setView]=useState("heatmap");
+
+  const getCov=(day,hr)=>agents.filter(a=>{const sh=schedule[a.id]?.[day];return sh&&SHIFT_HOURS[sh]?.includes(hr);}).length;
+  const getNames=(day,hr)=>agents.filter(a=>{const sh=schedule[a.id]?.[day];return sh&&SHIFT_HOURS[sh]?.includes(hr);}).map(a=>a.name);
+  const getIdeal=(hr)=>IDEAL_PER_HOUR[hr]||8;
+
+  // Coverage balance score per day
+  const dayBalance=DAYS.map(day=>{
+    const scores=hours.map(hr=>{const cur=getCov(day,hr);const ideal=getIdeal(hr);return cur>=ideal?100:Math.round(cur/ideal*100);});
+    return Math.round(scores.reduce((a,b)=>a+b,0)/scores.length);
+  });
+
+  // Shift distribution per day
+  const shiftDist=DAYS.map(day=>{
+    const dist={};
+    SHIFTS.forEach(s=>{dist[s]=agents.filter(a=>schedule[a.id]?.[day]===s).length;});
+    return dist;
+  });
+
+  const cellColor=(cur,ideal)=>{
+    if(!cur)return{bg:T.heatNone,fg:T.hint,border:T.border};
+    const pct=cur/ideal;
+    if(pct<0.5)return{bg:T.heatLow,fg:T.red,border:T.red+"44"};
+    if(pct<0.8)return{bg:T.heatMid,fg:T.gold,border:T.gold+"44"};
+    if(pct<1.2)return{bg:T.heatGood,fg:T.green,border:T.green+"44"};
+    return{bg:T.heatPeak,fg:"#6EE7B7",border:"#6EE7B7"+"44"};
+  };
+
+  const prevW=()=>{const d=new Date(weekKey);d.setDate(d.getDate()-7);setWeekKey(getWeekKey(d));};
+  const nextW=()=>{const d=new Date(weekKey);d.setDate(d.getDate()+7);setWeekKey(getWeekKey(d));};
+
+  const active=DAYS.map(d=>agents.filter(a=>{const sh=schedule[a.id]?.[d];return sh&&sh!=="OFF"&&sh!=="VAC";}).length);
+  const peak=DAYS.map(d=>({hr:hours.reduce((bh,h)=>getCov(d,h)>getCov(d,bh)?h:bh,hours[0]),n:Math.max(...hours.map(h=>getCov(d,h)))}));
+
+  return(
+    <div>
+      <h2 style={{fontSize:20,fontWeight:800,color:T.text,marginBottom:4}}>Coverage Analysis</h2>
+      <div style={{fontSize:12,color:T.muted,marginBottom:16}}>Balanced queue coverage — green = at/above ideal, yellow = below target, red = understaffed</div>
+      <div style={{display:"flex",gap:8,marginBottom:16,alignItems:"center",flexWrap:"wrap"}}>
+        <Btn onClick={prevW} variant="ghost" T={T}>◀ Prev</Btn>
+        <span style={{padding:"8px 14px",background:T.card2,border:`1px solid ${T.border2}`,borderRadius:7,fontSize:12,fontWeight:700,color:T.gold}}>{weekKey}</span>
+        <Btn onClick={nextW} variant="ghost" T={T}>Next ▶</Btn>
+        <div style={{display:"flex",gap:4,marginLeft:8}}>
+          {["heatmap","balance","shifts"].map(v=><button key={v} onClick={()=>setView(v)} style={{padding:"7px 14px",background:view===v?T.purple:"transparent",border:`1px solid ${view===v?T.purpleL:T.border}`,borderRadius:6,color:view===v?"#fff":T.muted,fontSize:12,cursor:"pointer",fontFamily:"inherit",fontWeight:view===v?700:400,textTransform:"capitalize"}}>{v}</button>)}
+        </div>
+      </div>
+
+      {/* Daily summary cards */}
+      <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:8,marginBottom:16}}>
+        {DAYS.map((d,i)=>{
+          const bal=dayBalance[i];
+          const balColor=bal>=80?T.green:bal>=60?T.gold:T.red;
+          return(
+            <Card2 key={d} T={T} style={{textAlign:"center",padding:"10px 6px"}}>
+              <div style={{fontSize:11,color:T.muted}}>{d.substring(0,3)}</div>
+              <div style={{fontSize:10,color:T.hint,marginBottom:6}}>{weekDates[i]}</div>
+              <div style={{fontSize:22,fontWeight:800,color:balColor}}>{active[i]}</div>
+              <div style={{fontSize:9,color:T.muted}}>active</div>
+              <div style={{marginTop:5,fontSize:10,fontWeight:700,color:balColor}}>{bal}% balanced</div>
+              <div style={{fontSize:9,color:T.blue,marginTop:2}}>Peak {peak[i].hr}:00 ({peak[i].n})</div>
+            </Card2>
+          );
+        })}
+      </div>
+
+      {/* Heatmap view */}
+      {view==="heatmap"&&(
+        <Card2 T={T} style={{overflowX:"auto",padding:"16px 8px",position:"relative"}}>
+          <div style={{fontSize:13,fontWeight:700,color:T.text,marginBottom:6,padding:"0 8px"}}>Hourly coverage vs ideal target (hover for names)</div>
+          <div style={{fontSize:11,color:T.muted,marginBottom:12,padding:"0 8px"}}>Numbers show actual / ideal. Color = how well the hour is covered.</div>
+          {tooltip&&(
+            <div style={{position:"fixed",top:tooltip.y,left:tooltip.x,background:T.card2,border:`1px solid ${T.border2}`,borderRadius:8,padding:"10px 14px",zIndex:999,pointerEvents:"none",maxWidth:240,boxShadow:"0 8px 32px #00000080"}}>
+              <div style={{fontWeight:700,color:T.gold,marginBottom:6,fontSize:12}}>{tooltip.day} {tooltip.hr}:00 — {tooltip.n}/{tooltip.ideal} agents</div>
+              {tooltip.names.map(n=><div key={n} style={{fontSize:11,color:T.text,padding:"1px 0"}}>{n}</div>)}
+            </div>
+          )}
+          <table style={{borderCollapse:"collapse",fontSize:11,minWidth:700}}>
+            <thead>
+              <tr>
+                <th style={{padding:"6px 10px",textAlign:"left",color:T.muted,width:80}}>Hour</th>
+                {DAYS.map((d,i)=>(
+                  <th key={d} style={{padding:"6px 6px",textAlign:"center",color:T.gold,fontWeight:700,minWidth:92}}>
+                    {d.substring(0,3)}<br/><span style={{fontSize:9,color:T.muted,fontWeight:400}}>{weekDates[i]}</span>
+                  </th>
+                ))}
+                <th style={{padding:"6px 8px",textAlign:"center",color:T.muted,fontSize:10,width:50}}>Target</th>
+              </tr>
+            </thead>
+            <tbody>
+              {hours.map(hr=>(
+                <tr key={hr}>
+                  <td style={{padding:"4px 10px",color:T.muted,fontWeight:600,whiteSpace:"nowrap",fontSize:11}}>{hr<12?`${hr}am`:hr===12?"12pm":`${hr-12}pm`}</td>
+                  {DAYS.map(d=>{
+                    const n=getCov(d,hr);const ideal=getIdeal(hr);const c=cellColor(n,ideal);
+                    return(
+                      <td key={d} onMouseEnter={e=>setTooltip({x:e.clientX+12,y:e.clientY-10,day:d,hr,n,ideal,names:getNames(d,hr)})} onMouseLeave={()=>setTooltip(null)}
+                        style={{padding:"3px 3px",textAlign:"center",cursor:"pointer"}}>
+                        <div style={{background:c.bg,color:c.fg,borderRadius:5,padding:"5px 2px",fontWeight:700,fontSize:11,border:`1px solid ${c.border}`,minWidth:78}}>
+                          {n} <span style={{fontWeight:400,fontSize:9,opacity:.8}}>/ {ideal}</span>
+                        </div>
+                      </td>
+                    );
+                  })}
+                  <td style={{padding:"4px 8px",textAlign:"center",color:T.hint,fontSize:11,fontWeight:600}}>{getIdeal(hr)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div style={{marginTop:12,display:"flex",gap:14,flexWrap:"wrap",fontSize:11,padding:"0 8px"}}>
+            {[["Understaffed <50%",T.red,T.heatLow],["Below target 50–80%",T.gold,T.heatMid],["At target 80–120%",T.green,T.heatGood],["Above target >120%","#6EE7B7",T.heatPeak]].map(([l,fg,bg])=>(
+              <span key={l} style={{display:"flex",alignItems:"center",gap:5,color:T.muted}}>
+                <span style={{width:12,height:12,borderRadius:2,background:bg,border:`1px solid ${fg}44`,display:"inline-block"}}/>{l}
+              </span>
+            ))}
+          </div>
+        </Card2>
+      )}
+
+      {/* Balance view */}
+      {view==="balance"&&(
+        <Card2 T={T}>
+          <div style={{fontSize:13,fontWeight:700,color:T.text,marginBottom:14}}>Queue balance score per day</div>
+          {DAYS.map((d,i)=>{
+            const bal=dayBalance[i];const barColor=bal>=80?T.green:bal>=60?T.gold:T.red;
+            return(
+              <div key={d} style={{marginBottom:14}}>
+                <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+                  <span style={{fontSize:13,fontWeight:600,color:T.text}}>{d} <span style={{fontSize:11,color:T.muted}}>{weekDates[i]}</span></span>
+                  <span style={{fontSize:13,fontWeight:800,color:barColor}}>{bal}%</span>
+                </div>
+                <div style={{height:18,background:T.card2,borderRadius:9,overflow:"hidden",border:`1px solid ${T.border}`}}>
+                  <div style={{height:"100%",width:`${bal}%`,background:`linear-gradient(90deg,${barColor},${barColor}99)`,borderRadius:9,transition:"width .6s"}}/>
+                </div>
+                <div style={{display:"flex",gap:8,marginTop:5,flexWrap:"wrap"}}>
+                  {hours.filter(h=>getCov(d,h)>0).slice(0,6).map(h=>{
+                    const n=getCov(d,h);const ideal=getIdeal(h);const c=cellColor(n,ideal);
+                    return <span key={h} style={{fontSize:10,background:c.bg,color:c.fg,padding:"1px 6px",borderRadius:3}}>{h<12?`${h}am`:h===12?"12pm":`${h-12}pm`}: {n}/{ideal}</span>;
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </Card2>
+      )}
+
+      {/* Shift distribution */}
+      {view==="shifts"&&(
+        <Card2 T={T} style={{overflowX:"auto"}}>
+          <div style={{fontSize:13,fontWeight:700,color:T.text,marginBottom:14}}>Shift distribution per day</div>
+          <table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}>
+            <thead><tr style={{background:T.bg2}}>
+              <th style={{padding:"8px 10px",textAlign:"left",color:T.muted,borderBottom:`1px solid ${T.border}`}}>Shift</th>
+              {DAYS.map((d,i)=><th key={d} style={{padding:"8px 8px",textAlign:"center",color:T.gold,borderBottom:`1px solid ${T.border}`,minWidth:90}}>{d.substring(0,3)}<br/><span style={{fontSize:9,color:T.muted,fontWeight:400}}>{weekDates[i]}</span></th>)}
+            </tr></thead>
+            <tbody>
+              {SHIFTS.map(s=>{
+                const m=shiftMeta[s]||shiftMeta[""];
+                return(
+                  <tr key={s} style={{borderBottom:`1px solid ${T.border}`}}>
+                    <td style={{padding:"8px 10px",color:m.fg,fontWeight:700}}>{s}</td>
+                    {DAYS.map((d,i)=>{
+                      const n=shiftDist[i][s]||0;
+                      return <td key={d} style={{padding:"8px 8px",textAlign:"center"}}>
+                        {n>0?<span style={{background:m.fg+"22",color:m.fg,padding:"3px 10px",borderRadius:5,fontWeight:700,fontSize:13}}>{n}</span>:<span style={{color:T.hint}}>—</span>}
+                      </td>;
+                    })}
+                  </tr>
+                );
+              })}
+              <tr style={{background:T.card2,fontWeight:700}}>
+                <td style={{padding:"8px 10px",color:T.text,fontSize:12}}>TOTAL ACTIVE</td>
+                {DAYS.map((d,i)=><td key={d} style={{padding:"8px 8px",textAlign:"center",color:T.green,fontWeight:800,fontSize:13}}>{active[i]}</td>)}
+              </tr>
+            </tbody>
+          </table>
+        </Card2>
+      )}
+    </div>
+  );
+}
+
+// ── AGENTS TAB ────────────────────────────────────────────────────────────────
+function AgentsTab({store,upd,T}){
+  const [form,setForm]=useState({name:"",team:Object.keys(TEAMS_DEF)[0],active:true});
+  const [search,setSearch]=useState("");const [ft,setFt]=useState("All");
+  const add=()=>{if(!form.name.trim())return;upd(s=>({...s,agents:[...s.agents,{...form,id:"ag"+Date.now()}]}));setForm(f=>({...f,name:""}));};
+  const toggle=id=>upd(s=>({...s,agents:s.agents.map(a=>a.id===id?{...a,active:!a.active}:a)}));
+  const del=id=>upd(s=>({...s,agents:s.agents.filter(a=>a.id!==id)}));
+  const filtered=store.agents.filter(a=>(ft==="All"||a.team===ft)&&a.name.toLowerCase().includes(search.toLowerCase()));
+  return(
+    <div>
+      <h2 style={{fontSize:20,fontWeight:800,color:T.text,marginBottom:4}}>Agent Management</h2>
+      <div style={{fontSize:12,color:T.muted,marginBottom:20}}>Add, activate or deactivate team members</div>
+      <div style={{display:"grid",gridTemplateColumns:"300px 1fr",gap:16}}>
+        <div>
+          <Card2 T={T}>
+            <div style={{fontSize:14,fontWeight:700,marginBottom:14,color:T.text}}>Add Agent</div>
+            <Fld label="Full name" T={T}><Inp2 value={form.name} onChange={v=>setForm(f=>({...f,name:v}))} placeholder="First Last" T={T}/></Fld>
+            <Fld label="Team" T={T}><Sel value={form.team} onChange={v=>setForm(f=>({...f,team:v}))} T={T} opts={Object.keys(TEAMS_DEF)}/></Fld>
+            <Btn onClick={add} variant="gold" T={T} style={{width:"100%"}}>Add Agent</Btn>
+          </Card2>
+          <Card2 T={T} style={{marginTop:12}}>
+            {Object.keys(TEAMS_DEF).map(t=>{const n=store.agents.filter(a=>a.team===t&&a.active).length;return <div key={t} style={{display:"flex",justifyContent:"space-between",padding:"5px 0",borderBottom:`1px solid ${T.border}`,fontSize:12}}><span style={{color:T.muted}}>{t.split("/")[0].trim()}</span><span style={{fontWeight:700,color:T.text}}>{n}</span></div>;})}
+            <div style={{display:"flex",justifyContent:"space-between",padding:"7px 0",fontSize:13,marginTop:2}}><span style={{color:T.green}}>Active</span><span style={{fontWeight:800,color:T.green}}>{store.agents.filter(a=>a.active).length}</span></div>
+          </Card2>
+        </div>
+        <div>
+          <div style={{display:"flex",gap:8,marginBottom:12}}>
+            <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search…" style={{flex:1,padding:"9px 12px",background:T.card,border:`1px solid ${T.border}`,borderRadius:7,color:T.text,fontSize:13,fontFamily:"inherit"}}/>
+            <Sel value={ft} onChange={setFt} T={T} style={{width:"auto",padding:"9px 12px"}} opts={["All",...Object.keys(TEAMS_DEF)]}/>
+          </div>
+          <table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}>
+            <thead><tr style={{background:T.bg2}}>{["Name","Team","Status","Actions"].map(h=><th key={h} style={{padding:"9px 12px",textAlign:"left",color:T.muted,fontWeight:600,borderBottom:`1px solid ${T.border}`}}>{h}</th>)}</tr></thead>
+            <tbody>
+              {filtered.map(a=>(
+                <tr key={a.id} style={{borderBottom:`1px solid ${T.border}`,opacity:a.active?1:0.5}}>
+                  <td style={{padding:"8px 12px",fontWeight:600,color:T.text}}>{a.name}</td>
+                  <td style={{padding:"8px 12px"}}><Chip color="purple" T={T}>{a.team.split("/")[0].trim()}</Chip></td>
+                  <td style={{padding:"8px 12px"}}><Chip color={a.active?"green":"gray"} T={T}>{a.active?"Active":"Inactive"}</Chip></td>
+                  <td style={{padding:"8px 12px",display:"flex",gap:6}}>
+                    <Btn onClick={()=>toggle(a.id)} variant="ghost" T={T} style={{padding:"3px 10px",fontSize:10}}>{a.active?"Deactivate":"Activate"}</Btn>
+                    <Btn onClick={()=>del(a.id)} variant="danger" T={T} style={{padding:"3px 10px",fontSize:10}}>Remove</Btn>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── HISTORY TAB ───────────────────────────────────────────────────────────────
+function HistoryTab({store,T}){
+  const [selWk,setSelWk]=useState(null);
+  const wks=Object.keys(store.weeklyHistory).sort().reverse();
+  const schedule=selWk?store.schedules[selWk]:{};
+  return(
+    <div>
+      <h2 style={{fontSize:20,fontWeight:800,color:T.text,marginBottom:4}}>Schedule History</h2>
+      <div style={{fontSize:12,color:T.muted,marginBottom:20}}>Read-only archive of generated schedules</div>
+      <div style={{display:"grid",gridTemplateColumns:"220px 1fr",gap:16}}>
+        <Card2 T={T}>
+          {wks.length===0&&<div style={{color:T.hint,fontSize:12}}>No history yet. Generate a schedule first.</div>}
+          {wks.map(w=>(
+            <button key={w} onClick={()=>setSelWk(w)} style={{display:"block",width:"100%",padding:"9px 10px",background:selWk===w?T.card2:"transparent",border:`1px solid ${selWk===w?T.border2:T.border}`,borderRadius:7,color:selWk===w?T.gold:T.muted,fontSize:12,cursor:"pointer",marginBottom:4,textAlign:"left",fontFamily:"inherit"}}>
+              {w}<br/><span style={{fontSize:10,color:T.hint}}>{weekLabel(w)}</span>
+            </button>
+          ))}
+        </Card2>
+        <div>
+          {!selWk&&<div style={{textAlign:"center",color:T.hint,padding:60,fontSize:14}}>Select a week to view its schedule.</div>}
+          {selWk&&schedule&&(
+            <>
+              <div style={{fontSize:14,fontWeight:700,color:T.text,marginBottom:12}}>Schedule — {weekLabel(selWk)}</div>
+              <div style={{overflowX:"auto"}}>
+                <table style={{width:"100%",borderCollapse:"collapse",fontSize:11,minWidth:700}}>
+                  <thead><tr style={{background:T.bg2}}>
+                    <th style={{padding:"8px 10px",textAlign:"left",color:T.muted,borderBottom:`1px solid ${T.border}`}}>Agent</th>
+                    {DAYS.map(d=><th key={d} style={{padding:"8px 6px",textAlign:"center",color:T.gold,borderBottom:`1px solid ${T.border}`,minWidth:90}}>{d.substring(0,3)}</th>)}
+                  </tr></thead>
+                  <tbody>
+                    {store.agents.map(ag=>{const agS=schedule[ag.id];if(!agS)return null;return(
+                      <tr key={ag.id} style={{borderBottom:`1px solid ${T.border}`}}>
+                        <td style={{padding:"6px 10px",fontWeight:600,color:T.text}}>{ag.name}</td>
+                        {DAYS.map(d=>{const m=shiftMeta[agS[d]||""]||shiftMeta[""];return <td key={d} style={{padding:"4px 4px",textAlign:"center"}}><span style={{background:m.fg+"22",color:m.fg,padding:"2px 6px",borderRadius:4,fontSize:10,fontWeight:600}}>{agS[d]||"—"}</span></td>;})}
+                      </tr>
+                    );}).filter(Boolean)}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── CALENDAR TAB ──────────────────────────────────────────────────────────────
+function CalendarTab({store,upd,T}){
+  const [month,setMonth]=useState(()=>{const n=new Date();return{y:n.getFullYear(),m:n.getMonth()};});
+  const [form,setForm]=useState({date:"",agentId:"",type:"day-off",note:""});
+  const [selDate,setSelDate]=useState(null);
+  const addEvent=()=>{if(!form.date)return;upd(s=>({...s,calendarEvents:[...s.calendarEvents,{...form,id:"ev"+Date.now(),createdAt:new Date().toISOString()}]}));setForm(f=>({...f,note:""}));};
+  const del=id=>upd(s=>({...s,calendarEvents:s.calendarEvents.filter(e=>e.id!==id)}));
+  const getAg=id=>store.agents.find(a=>a.id===id);
+  const daysInMonth=new Date(month.y,month.m+1,0).getDate();
+  const firstDay=(new Date(month.y,month.m,1).getDay()+6)%7;
+  const ds=(d)=>`${month.y}-${String(month.m+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+  const evs=(d)=>store.calendarEvents.filter(e=>e.date===ds(d));
+  const typeC={"day-off":T.red,vacation:T.green,study:T.blue,request:T.gold,other:T.muted};
+  const monthName=new Date(month.y,month.m,1).toLocaleDateString("en-US",{month:"long",year:"numeric"});
+  return(
+    <div>
+      <h2 style={{fontSize:20,fontWeight:800,color:T.text,marginBottom:4}}>Requests Calendar</h2>
+      <div style={{fontSize:12,color:T.muted,marginBottom:20}}>Visual overview of all requests and events</div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 300px",gap:16}}>
+        <Card2 T={T}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+            <Btn onClick={()=>setMonth(m=>m.m===0?{y:m.y-1,m:11}:{...m,m:m.m-1})} variant="ghost" T={T}>◀</Btn>
+            <span style={{fontWeight:700,color:T.gold,fontSize:14}}>{monthName}</span>
+            <Btn onClick={()=>setMonth(m=>m.m===11?{y:m.y+1,m:0}:{...m,m:m.m+1})} variant="ghost" T={T}>▶</Btn>
+          </div>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:2,marginBottom:4}}>
+            {["Mo","Tu","We","Th","Fr","Sa","Su"].map(d=><div key={d} style={{textAlign:"center",fontSize:11,color:T.muted,fontWeight:700,padding:"4px 0"}}>{d}</div>)}
+          </div>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:2}}>
+            {Array.from({length:firstDay}).map((_,i)=><div key={`e${i}`}/>)}
+            {Array.from({length:daysInMonth}).map((_,i)=>{
+              const d=i+1;const dayEvs=evs(d);const dstr=ds(d);const isSel=selDate===dstr;
+              const isToday=new Date().toDateString()===new Date(dstr+"T12:00:00").toDateString();
+              return(
+                <div key={d} onClick={()=>{setSelDate(isSel?null:dstr);setForm(f=>({...f,date:dstr}));}}
+                  style={{minHeight:56,padding:"4px",borderRadius:6,border:`1px solid ${isSel?T.gold:isToday?T.purple:T.border}`,cursor:"pointer",background:isSel?T.card2:isToday?T.purple+"22":T.card}}>
+                  <div style={{fontSize:12,fontWeight:isToday?800:500,color:isToday?T.gold:T.text,marginBottom:2}}>{d}</div>
+                  {dayEvs.slice(0,2).map(ev=>(
+                    <div key={ev.id} style={{fontSize:9,color:typeC[ev.type]||T.muted,background:(typeC[ev.type]||T.muted)+"22",borderRadius:3,padding:"1px 4px",marginBottom:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
+                      {getAg(ev.agentId)?.name.split(" ")[0]||"?"} · {ev.type}
+                    </div>
+                  ))}
+                  {dayEvs.length>2&&<div style={{fontSize:9,color:T.hint}}>+{dayEvs.length-2}</div>}
+                </div>
+              );
+            })}
+          </div>
+        </Card2>
+        <div>
+          <Card2 T={T} style={{marginBottom:12}}>
+            <div style={{fontSize:13,fontWeight:700,color:T.text,marginBottom:12}}>Add Event</div>
+            <Fld label="Date" T={T}><Inp2 type="date" value={form.date} onChange={v=>setForm(f=>({...f,date:v}))} T={T}/></Fld>
+            <Fld label="Agent" T={T}><Sel value={form.agentId} onChange={v=>setForm(f=>({...f,agentId:v}))} T={T} opts={[{v:"",l:"Select…"},...store.agents.filter(a=>a.active).map(a=>({v:a.id,l:a.name}))]}/></Fld>
+            <Fld label="Type" T={T}><Sel value={form.type} onChange={v=>setForm(f=>({...f,type:v}))} T={T} opts={["day-off","vacation","study","request","other"].map(v=>({v,l:v}))}/></Fld>
+            <Fld label="Note" T={T}><textarea value={form.note} onChange={e=>setForm(f=>({...f,note:e.target.value}))} rows={2} style={{width:"100%",padding:"9px",background:T.card2,border:`1px solid ${T.border}`,borderRadius:7,color:T.text,fontSize:13,resize:"none",fontFamily:"inherit"}}/></Fld>
+            <Btn onClick={addEvent} variant="gold" T={T} style={{width:"100%"}}>Add to Calendar</Btn>
+          </Card2>
+          {selDate&&(
+            <Card2 T={T}>
+              <div style={{fontSize:12,fontWeight:700,color:T.gold,marginBottom:10}}>{selDate}</div>
+              {evs(parseInt(selDate.split("-")[2])).length===0&&<div style={{color:T.hint,fontSize:12}}>No events on this day.</div>}
+              {evs(parseInt(selDate.split("-")[2])).map(ev=>(
+                <div key={ev.id} style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",padding:"8px 0",borderBottom:`1px solid ${T.border}`}}>
+                  <div>
+                    <div style={{fontSize:12,fontWeight:600,color:T.text}}>{getAg(ev.agentId)?.name||"?"}</div>
+                    <div style={{fontSize:11,color:typeC[ev.type]||T.muted}}>{ev.type}</div>
+                    {ev.note&&<div style={{fontSize:10,color:T.hint,marginTop:2}}>{ev.note}</div>}
+                  </div>
+                  <Btn onClick={()=>del(ev.id)} variant="danger" T={T} style={{padding:"2px 7px",fontSize:10}}>✕</Btn>
+                </div>
+              ))}
+            </Card2>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── USERS TAB ─────────────────────────────────────────────────────────────────
+function UsersTab({store,upd,T}){
+  const [form,setForm]=useState({username:"",password:"",name:"",role:"supervisor"});
+  const add=()=>{if(!form.username||!form.password||!form.name)return;upd(s=>({...s,users:[...s.users,{...form,id:"u"+Date.now()}]}));setForm({username:"",password:"",name:"",role:"supervisor"});};
+  const del=id=>upd(s=>({...s,users:s.users.filter(u=>u.id!==id)}));
+  return(
+    <div>
+      <h2 style={{fontSize:20,fontWeight:800,color:T.text,marginBottom:4}}>User Management</h2>
+      <div style={{fontSize:12,color:T.muted,marginBottom:20}}>Admin only — manage login accounts</div>
+      <div style={{display:"grid",gridTemplateColumns:"300px 1fr",gap:16}}>
+        <Card2 T={T}>
+          <div style={{fontSize:14,fontWeight:700,marginBottom:14,color:T.text}}>Create User</div>
+          <Fld label="Full name" T={T}><Inp2 value={form.name} onChange={v=>setForm(f=>({...f,name:v}))} T={T}/></Fld>
+          <Fld label="Username" T={T}><Inp2 value={form.username} onChange={v=>setForm(f=>({...f,username:v}))} T={T}/></Fld>
+          <Fld label="Password" T={T}><Inp2 type="password" value={form.password} onChange={v=>setForm(f=>({...f,password:v}))} T={T}/></Fld>
+          <Fld label="Role" T={T}><Sel value={form.role} onChange={v=>setForm(f=>({...f,role:v}))} T={T} opts={["admin","supervisor","viewer"].map(v=>({v,l:v}))}/></Fld>
+          <Btn onClick={add} variant="gold" T={T} style={{width:"100%"}}>Create User</Btn>
+        </Card2>
+        <Card2 T={T}>
+          <table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}>
+            <thead><tr style={{background:T.bg2}}>{["Name","Username","Role",""].map(h=><th key={h} style={{padding:"9px 12px",textAlign:"left",color:T.muted,fontWeight:600,borderBottom:`1px solid ${T.border}`}}>{h}</th>)}</tr></thead>
+            <tbody>
+              {store.users.map(u=>(
+                <tr key={u.id} style={{borderBottom:`1px solid ${T.border}`}}>
+                  <td style={{padding:"9px 12px",fontWeight:600,color:T.text}}>{u.name}</td>
+                  <td style={{padding:"9px 12px",color:T.muted}}>{u.username}</td>
+                  <td style={{padding:"9px 12px"}}><Chip color={u.role==="admin"?"gold":u.role==="supervisor"?"purple":"gray"} T={T}>{u.role}</Chip></td>
+                  <td style={{padding:"9px 12px"}}><Btn onClick={()=>del(u.id)} variant="danger" T={T} style={{padding:"3px 10px",fontSize:11}}>Remove</Btn></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card2>
+      </div>
+    </div>
+  );
+}
