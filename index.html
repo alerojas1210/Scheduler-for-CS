@@ -1,821 +1,614 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 
-const BA = {
-  dark: "#15051D",
-  darker: "#0d0212",
-  accent: "#44374A",
-  purple: "#6C3FC5",
-  purpleLight: "#8B5CF6",
-  gold: "#F59E0B",
-  goldLight: "#FCD34D",
-  green: "#10B981",
-  red: "#EF4444",
-  text: "#F4F0F8",
-  textMuted: "#A89AB8",
-  border: "#2E1F3E",
-  card: "#1E0F2E",
-  cardLight: "#261540",
-};
+/* ═══════════════════════════════════════════════════════════
+   ShiftIQ v2 — Agent Scheduling Platform
+   ═══════════════════════════════════════════════════════════ */
 
-const SHIFTS = ["6am-2pm","7am-3pm","9am-5pm","11am-7pm","2pm-10pm","3pm-11pm","OFF","VAC"];
-const DAYS = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
-const TEAMS = ["Supervisors","Floor Support","Seniors / Tier 3","Tier 2","Deposits","Payouts","Processing Squad","Training Squad","3rd Party Squad","Workforce"];
+// ─── CONSTANTS ────────────────────────────────────────────
+const SHIFTS = [
+  { id: "6-2", label: "6am–2pm", short: "6–2", start: 6, end: 14, hue: 38 },
+  { id: "7-3", label: "7am–3pm", short: "7–3", start: 7, end: 15, hue: 25 },
+  { id: "9-5", label: "9am–5pm", short: "9–5", start: 9, end: 17, hue: 210 },
+  { id: "10-6d", label: "10am–6pm", short: "10–6", start: 10, end: 18, hue: 185 },
+  { id: "11-7", label: "11am–7pm", short: "11–7", start: 11, end: 19, hue: 270 },
+  { id: "1-9", label: "1pm–9pm", short: "1–9", start: 13, end: 21, hue: 155 },
+  { id: "2-10", label: "2pm–10pm", short: "2–10", start: 14, end: 22, hue: 190 },
+  { id: "3-11", label: "3pm–11pm", short: "3–11", start: 15, end: 23, hue: 330 },
+  { id: "10-6n", label: "10pm–6am", short: "NS", start: 22, end: 6, hue: 220 },
+];
 
-const shiftHours = {
-  "6am-2pm": [6,7,8,9,10,11,12,13],
-  "7am-3pm": [7,8,9,10,11,12,13,14],
-  "9am-5pm": [9,10,11,12,13,14,15,16],
-  "11am-7pm": [11,12,13,14,15,16,17,18],
-  "2pm-10pm": [14,15,16,17,18,19,20,21],
-  "3pm-11pm": [15,16,17,18,19,20,21,22],
-  "OFF": [], "VAC": []
-};
+const MIDDLE_SHIFTS = ["9-5", "11-7", "1-9"];
+const WEEKEND_DAYS = ["Sat", "Sun"];
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const DAYS_FULL = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
-const initStore = () => {
-  try {
-    const s = localStorage.getItem("ba_scheduler_v2");
-    if (s) return JSON.parse(s);
-  } catch(e){}
-  return {
-    users: [{ id: "admin", username: "admin", password: "admin123", role: "admin", name: "Administrator" }],
-    agents: [
-      {id:"a1",name:"Nicole Valverde",team:"Supervisors",active:true},
-      {id:"a2",name:"Alfredo Villalobos",team:"Supervisors",active:true},
-      {id:"a3",name:"Mario Acon",team:"Supervisors",active:true},
-      {id:"a4",name:"Adriana Vasquez",team:"Floor Support",active:true},
-      {id:"a5",name:"Carlos Barrantes",team:"Floor Support",active:true},
-      {id:"a6",name:"Doris Peña",team:"Floor Support",active:true},
-      {id:"a7",name:"Isabelle Morales",team:"Floor Support",active:true},
-      {id:"a8",name:"Elena Rojas",team:"Seniors / Tier 3",active:true},
-      {id:"a9",name:"Isaac Porras",team:"Seniors / Tier 3",active:true},
-      {id:"a10",name:"Julian Mena",team:"Seniors / Tier 3",active:true},
-      {id:"a11",name:"Naomy Sanchez",team:"Seniors / Tier 3",active:true},
-      {id:"a12",name:"Rory Bulgarelli",team:"Seniors / Tier 3",active:true},
-      {id:"a13",name:"Stephannie Cunningham",team:"Seniors / Tier 3",active:true},
-      {id:"a14",name:"Diego Matamoros",team:"Seniors / Tier 3",active:true},
-      {id:"a15",name:"Elliot Navarro",team:"Seniors / Tier 3",active:true},
-      {id:"a16",name:"Emerson Hernandez",team:"Seniors / Tier 3",active:true},
-      {id:"a17",name:"Sebastian Puerta",team:"Seniors / Tier 3",active:true},
-      {id:"a18",name:"Sebastian Rivera",team:"Seniors / Tier 3",active:true},
-      {id:"a19",name:"Silvana Suarez",team:"Seniors / Tier 3",active:true},
-      {id:"a20",name:"Thimy Gonzalez",team:"Seniors / Tier 3",active:true},
-      {id:"a21",name:"Adrian Navarro",team:"Tier 2",active:true},
-      {id:"a22",name:"Carlos Alejandro Amador Luna",team:"Tier 2",active:true},
-      {id:"a23",name:"Carlos Ortiz",team:"Tier 2",active:true},
-      {id:"a24",name:"Carolina Castro",team:"Tier 2",active:true},
-      {id:"a25",name:"Daniel Leandro Rojas",team:"Tier 2",active:true},
-      {id:"a26",name:"David Vogler",team:"Tier 2",active:true},
-      {id:"a27",name:"Isaac Barrantes Alvarado",team:"Tier 2",active:true},
-      {id:"a28",name:"Maria Jose Quiros Quiros",team:"Tier 2",active:true},
-      {id:"a29",name:"Michelle Saborio",team:"Tier 2",active:true},
-      {id:"a30",name:"Pablo Guzman",team:"Tier 2",active:true},
-      {id:"a31",name:"Phillip Desanti",team:"Tier 2",active:true},
-      {id:"a32",name:"Yasser Quiros",team:"Tier 2",active:true},
-    ],
-    schedules: {},
-    specialRequests: [],
-    studyExceptions: [],
-    weeklyHistory: {},
-    currentWeek: getWeekKey(new Date()),
-  };
-};
+const DEPARTMENTS = [
+  { id: "deposits", name: "Deposits", minPerDay: 3, icon: "\u{1F4B0}" },
+  { id: "vip", name: "VIP", minPerDay: 3, icon: "\u2B50" },
+  { id: "3rd-party", name: "3rd Party Squad", minPerDay: 2, icon: "\u{1F517}" },
+  { id: "processing", name: "Processing Squad", minPerDay: 3, icon: "\u2699\uFE0F" },
+  { id: "training", name: "Training Squad", minPerDay: 2, icon: "\u{1F4DA}" },
+  { id: "workforce", name: "Workforce", minPerDay: 1, icon: "\u{1F4CA}" },
+  { id: "floor-support", name: "Floor Support", minPerDay: 2, icon: "\u{1F3A7}" },
+  { id: "payouts", name: "Payouts", minPerDay: 4, icon: "\u{1F4B8}" },
+  { id: "supervisors", name: "Supervisors", minPerDay: 2, icon: "\u{1F454}" },
+  { id: "new-hires", name: "New Hires", minPerDay: 0, icon: "\u{1F331}" },
+  { id: "ns-crew", name: "Night Shift Crew", minPerDay: 5, icon: "\u{1F319}" },
+];
 
-function getWeekKey(date) {
-  const d = new Date(date);
-  d.setHours(0,0,0,0);
-  d.setDate(d.getDate() - d.getDay() + 1);
-  return d.toISOString().split("T")[0];
-}
+const STAR_LABELS = ["", "Needs Work", "Below Avg", "Average", "Good", "Excellent"];
 
-function getWeekDates(weekKey) {
-  const start = new Date(weekKey);
-  return DAYS.map((_, i) => {
-    const d = new Date(start);
-    d.setDate(d.getDate() + i);
-    return d.toLocaleDateString("es-CR", {day:"2-digit",month:"short"});
-  });
-}
+const CONDITION_TYPES = [
+  { id: "new-hire-rules", label: "New Hire Package", desc: "No weekend off + middle shifts only (9\u20135, 11\u20137, 1\u20139)", icon: "\u{1F331}", color: "#00d4aa" },
+  { id: "no-weekend-off", label: "No Weekend Days Off", desc: "Cannot have Sat/Sun as OFF days", icon: "\u{1F6AB}", color: "#ff4757" },
+  { id: "middle-shifts-only", label: "Middle Shifts Only", desc: "Restricted to 9\u20135, 11\u20137, 1\u20139", icon: "\u{1F512}", color: "#ffa502" },
+  { id: "no-night-shifts", label: "No Night/Late Shifts", desc: "Cannot be assigned 2pm\u201310pm, 3pm\u201311pm, or 10pm\u20136am", icon: "\u{1F319}", color: "#3b82f6" },
+  { id: "restricted-day", label: "Restricted Day(s)", desc: "Must be OFF on specific days (e.g. college)", icon: "\u{1F4C5}", color: "#a78bfa" },
+  { id: "blocked-shifts-day", label: "Blocked Shifts on Day", desc: "Cannot work certain shifts on specific days", icon: "\u26D4", color: "#f97316" },
+  { id: "class-schedule", label: "Class Schedule", desc: "College schedule \u2014 auto-blocks conflicting shifts on class days", icon: "\u{1F393}", color: "#06b6d4" },
+];
 
-function save(store) {
-  try { localStorage.setItem("ba_scheduler_v2", JSON.stringify(store)); } catch(e){}
-}
+// ─── STORAGE ──────────────────────────────────────────────
+const SK = { agents: "shiftiq-agents-v3", schedule: "shiftiq-schedule-v3", timeoff: "shiftiq-timeoff-v3", preferences: "shiftiq-prefs-v3", docs: "shiftiq-docs-v3", deptConfig: "shiftiq-deptcfg-v3", conditions: "shiftiq-conditions-v3" };
 
-const css = `
-@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap');
-* { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: 'Montserrat', sans-serif; background: #15051D; color: #F4F0F8; }
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: #0d0212; }
-::-webkit-scrollbar-thumb { background: #44374A; border-radius: 3px; }
-input, select, textarea { font-family: 'Montserrat', sans-serif; }
-`;
+async function load(key, fb) { try { const r = await window.storage.get(key); return r && r.value ? JSON.parse(r.value) : fb; } catch { return fb; } }
+async function save(key, data) { try { await window.storage.set(key, JSON.stringify(data)); } catch (e) { console.error(e); } }
 
-export default function App() {
-  const [store, setStore] = useState(initStore);
-  const [session, setSession] = useState(null);
-  const [tab, setTab] = useState("schedule");
-  const [loginForm, setLoginForm] = useState({username:"",password:""});
-  const [loginErr, setLoginErr] = useState("");
+// ─── HELPERS ──────────────────────────────────────────────
+function shiftColor(sid, a = 1) { const s = SHIFTS.find(x => x.id === sid); return s ? `hsla(${s.hue},72%,52%,${a})` : `hsla(0,0%,50%,${a})`; }
+function shiftBg(sid) { return shiftColor(sid, 0.12); }
+function shiftBorder(sid) { return shiftColor(sid, 0.3); }
 
-  const update = (fn) => setStore(prev => { const next = fn(prev); save(next); return next; });
-
-  const login = () => {
-    const u = store.users.find(u => u.username === loginForm.username && u.password === loginForm.password);
-    if (u) { setSession(u); setLoginErr(""); }
-    else setLoginErr("Invalid credentials");
-  };
-
-  if (!session) return <LoginScreen form={loginForm} setForm={setLoginForm} onLogin={login} err={loginErr} />;
-
-  return (
-    <div style={{minHeight:"100vh",background:BA.dark,fontFamily:"'Montserrat',sans-serif"}}>
-      <style>{css}</style>
-      <Navbar session={session} onLogout={()=>setSession(null)} tab={tab} setTab={setTab} />
-      <div style={{padding:"24px 20px",maxWidth:1400,margin:"0 auto"}}>
-        {tab==="schedule" && <ScheduleTab store={store} update={update} session={session} />}
-        {tab==="requests" && <RequestsTab store={store} update={update} session={session} />}
-        {tab==="study" && <StudyTab store={store} update={update} session={session} />}
-        {tab==="agents" && <AgentsTab store={store} update={update} session={session} />}
-        {tab==="coverage" && <CoverageTab store={store} />}
-        {tab==="history" && <HistoryTab store={store} />}
-        {tab==="calendar" && <CalendarTab store={store} update={update} />}
-      </div>
-    </div>
-  );
-}
-
-function LoginScreen({form,setForm,onLogin,err}) {
-  return (
-    <div style={{minHeight:"100vh",background:BA.dark,display:"flex",alignItems:"center",justifyContent:"center",fontFamily:"'Montserrat',sans-serif"}}>
-      <style>{css}</style>
-      <div style={{width:420,padding:"48px 40px",background:BA.card,borderRadius:16,border:`1px solid ${BA.border}`}}>
-        <div style={{textAlign:"center",marginBottom:32}}>
-          <div style={{fontSize:28,fontWeight:800,background:`linear-gradient(135deg,${BA.gold},${BA.purpleLight})`,WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent",marginBottom:4}}>
-            BetAnything
-          </div>
-          <div style={{fontSize:13,color:BA.textMuted,letterSpacing:2,textTransform:"uppercase"}}>CS Scheduler</div>
-        </div>
-        <div style={{marginBottom:16}}>
-          <label style={{fontSize:12,color:BA.textMuted,textTransform:"uppercase",letterSpacing:1,display:"block",marginBottom:6}}>Username</label>
-          <input value={form.username} onChange={e=>setForm({...form,username:e.target.value})}
-            onKeyDown={e=>e.key==="Enter"&&onLogin()}
-            style={{width:"100%",padding:"12px 14px",background:BA.accent,border:`1px solid ${BA.border}`,borderRadius:8,color:BA.text,fontSize:14,outline:"none"}} />
-        </div>
-        <div style={{marginBottom:24}}>
-          <label style={{fontSize:12,color:BA.textMuted,textTransform:"uppercase",letterSpacing:1,display:"block",marginBottom:6}}>Password</label>
-          <input type="password" value={form.password} onChange={e=>setForm({...form,password:e.target.value})}
-            onKeyDown={e=>e.key==="Enter"&&onLogin()}
-            style={{width:"100%",padding:"12px 14px",background:BA.accent,border:`1px solid ${BA.border}`,borderRadius:8,color:BA.text,fontSize:14,outline:"none"}} />
-        </div>
-        {err && <div style={{background:"#3B0A0A",color:BA.red,padding:"10px 14px",borderRadius:8,fontSize:13,marginBottom:16}}>{err}</div>}
-        <button onClick={onLogin} style={{width:"100%",padding:"13px",background:`linear-gradient(135deg,${BA.purple},${BA.gold})`,border:"none",borderRadius:8,color:"#fff",fontWeight:700,fontSize:15,cursor:"pointer",fontFamily:"'Montserrat',sans-serif",letterSpacing:0.5}}>
-          Sign In
-        </button>
-        <div style={{textAlign:"center",marginTop:16,fontSize:12,color:BA.textMuted}}>Default: admin / admin123</div>
-      </div>
-    </div>
-  );
-}
-
-function Navbar({session,onLogout,tab,setTab}) {
-  const tabs = [
-    {id:"schedule",label:"Schedule"},
-    {id:"requests",label:"Special Requests"},
-    {id:"study",label:"Study Exceptions"},
-    {id:"coverage",label:"Coverage"},
-    {id:"agents",label:"Agents"},
-    {id:"history",label:"History"},
-    {id:"calendar",label:"Calendar"},
-  ];
-  return (
-    <div style={{background:BA.darker,borderBottom:`1px solid ${BA.border}`,padding:"0 20px",display:"flex",alignItems:"center",gap:4,overflowX:"auto"}}>
-      <div style={{fontSize:16,fontWeight:800,background:`linear-gradient(135deg,${BA.gold},${BA.purpleLight})`,WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent",marginRight:20,whiteSpace:"nowrap",padding:"14px 0"}}>
-        BA Scheduler
-      </div>
-      {tabs.map(t=>(
-        <button key={t.id} onClick={()=>setTab(t.id)} style={{padding:"14px 14px",background:"none",border:"none",borderBottom:tab===t.id?`2px solid ${BA.gold}`:"2px solid transparent",color:tab===t.id?BA.gold:BA.textMuted,fontWeight:tab===t.id?700:500,fontSize:12,cursor:"pointer",whiteSpace:"nowrap",fontFamily:"'Montserrat',sans-serif",letterSpacing:0.3}}>
-          {t.label}
-        </button>
-      ))}
-      <div style={{marginLeft:"auto",display:"flex",alignItems:"center",gap:12,padding:"10px 0"}}>
-        <span style={{fontSize:12,color:BA.textMuted}}>{session.name}</span>
-        <button onClick={onLogout} style={{padding:"6px 14px",background:BA.accent,border:`1px solid ${BA.border}`,borderRadius:6,color:BA.textMuted,fontSize:11,cursor:"pointer",fontFamily:"'Montserrat',sans-serif"}}>Logout</button>
-      </div>
-    </div>
-  );
-}
-
-function Card({children,style={}}) {
-  return <div style={{background:BA.card,border:`1px solid ${BA.border}`,borderRadius:12,padding:"20px 22px",...style}}>{children}</div>;
-}
-
-function Badge({children,color="purple"}) {
-  const colors = {purple:{bg:"#2D1B5E",text:BA.purpleLight},gold:{bg:"#3B2500",text:BA.gold},green:{bg:"#052E1C",text:BA.green},red:{bg:"#3B0A0A",text:BA.red},gray:{bg:BA.accent,text:BA.textMuted}};
-  const c = colors[color]||colors.gray;
-  return <span style={{background:c.bg,color:c.text,padding:"2px 8px",borderRadius:4,fontSize:11,fontWeight:600}}>{children}</span>;
-}
-
-function Btn({children,onClick,variant="primary",style={},disabled=false}) {
-  const styles = {
-    primary:{background:`linear-gradient(135deg,${BA.purple},${BA.purpleLight})`,color:"#fff",border:"none"},
-    gold:{background:`linear-gradient(135deg,${BA.gold},#D97706)`,color:"#15051D",border:"none"},
-    ghost:{background:"transparent",color:BA.textMuted,border:`1px solid ${BA.border}`},
-    danger:{background:"#3B0A0A",color:BA.red,border:`1px solid #7F1D1D`},
-  };
-  return <button onClick={onClick} disabled={disabled} style={{padding:"8px 18px",borderRadius:7,fontSize:12,fontWeight:600,cursor:disabled?"not-allowed":"pointer",fontFamily:"'Montserrat',sans-serif",opacity:disabled?0.5:1,...styles[variant],...style}}>{children}</button>;
-}
-
-function ScheduleTab({store,update,session}) {
-  const [weekKey, setWeekKey] = useState(store.currentWeek||getWeekKey(new Date()));
-  const [filterTeam, setFilterTeam] = useState("All");
-  const [autoMsg, setAutoMsg] = useState("");
-  const weekDates = getWeekDates(weekKey);
-
-  const schedule = store.schedules[weekKey] || {};
-  const agents = store.agents.filter(a=>a.active && (filterTeam==="All"||a.team===filterTeam));
-
-  const setShift = (agentId, day, shift) => {
-    update(s=>{
-      const sc = JSON.parse(JSON.stringify(s.schedules));
-      if(!sc[weekKey]) sc[weekKey]={};
-      if(!sc[weekKey][agentId]) sc[weekKey][agentId]={};
-      sc[weekKey][agentId][day]=shift;
-      return {...s,schedules:sc};
-    });
-  };
-
-  const autoGenerate = () => {
-    const defaultShifts = ["7am-3pm","7am-3pm","9am-5pm","2pm-10pm","3pm-11pm","OFF","OFF"];
-    update(s=>{
-      const sc = JSON.parse(JSON.stringify(s.schedules));
-      if(!sc[weekKey]) sc[weekKey]={};
-      const activeAgents = s.agents.filter(a=>a.active);
-      activeAgents.forEach(agent => {
-        if(!sc[weekKey][agent.id]) sc[weekKey][agent.id]={};
-        const req = s.specialRequests.filter(r=>r.agentId===agent.id&&r.weekKey===weekKey);
-        const study = s.studyExceptions.find(e=>e.agentId===agent.id&&e.active);
-        DAYS.forEach((day,i)=>{
-          if(sc[weekKey][agent.id][day]&&sc[weekKey][agent.id][day]!=="") return;
-          const dayReq = req.find(r=>r.day===day);
-          if(dayReq) { sc[weekKey][agent.id][day]=dayReq.requestedShift; return; }
-          if(study) {
-            const block = study.schedule.find(b=>b.day===day);
-            if(block) {
-              const blocked = parseInt(block.startHour);
-              const available = SHIFTS.filter(sh=>sh!=="OFF"&&sh!=="VAC"&&shiftHours[sh]&&shiftHours[sh][0]>=blocked+2);
-              sc[weekKey][agent.id][day]=available[0]||"OFF";
-              return;
-            }
-          }
-          sc[weekKey][agent.id][day]=defaultShifts[i]||"7am-3pm";
-        });
+// ─── CONDITION RESOLVER ───────────────────────────────────
+function resolveConditions(agentId, conditions) {
+  const r = { blockedShiftsPerDay: {}, allowedShifts: null, noWeekendOff: false, forcedOffDays: {} };
+  (conditions || []).filter(c => c.agentId === agentId).forEach(cond => {
+    if (cond.type === "no-weekend-off" || cond.type === "new-hire-rules") r.noWeekendOff = true;
+    if (cond.type === "middle-shifts-only" || cond.type === "new-hire-rules") r.allowedShifts = MIDDLE_SHIFTS;
+    if (cond.type === "no-night-shifts") DAYS.forEach(d => { r.blockedShiftsPerDay[d] = [...(r.blockedShiftsPerDay[d] || []), "10-6n", "3-11", "2-10"]; });
+    if (cond.type === "restricted-day") (cond.days || []).forEach(d => { r.forcedOffDays[d] = true; });
+    if (cond.type === "blocked-shifts-day") (cond.days || []).forEach(d => { r.blockedShiftsPerDay[d] = [...(r.blockedShiftsPerDay[d] || []), ...(cond.blockedShifts || [])]; });
+    if (cond.type === "class-schedule") (cond.classes || []).forEach(cls => {
+      const d = cls.day;
+      if (!r.blockedShiftsPerDay[d]) r.blockedShiftsPerDay[d] = [];
+      SHIFTS.forEach(sh => {
+        const se = sh.end > sh.start ? sh.end : sh.end + 24;
+        const ce = cls.endHour > cls.startHour ? cls.endHour : cls.endHour + 24;
+        if (sh.start < ce && cls.startHour < se) r.blockedShiftsPerDay[d].push(sh.id);
       });
-      const hist = {...s.weeklyHistory};
-      if(!hist[weekKey]) hist[weekKey]={generated:new Date().toISOString(),agentCount:activeAgents.length};
-      return {...s,schedules:sc,weeklyHistory:hist};
     });
-    setAutoMsg("Schedule generated successfully! Special requests and study exceptions were applied.");
-    setTimeout(()=>setAutoMsg(""),4000);
-  };
-
-  const saveToHistory = () => {
-    update(s=>{
-      const hist = {...s.weeklyHistory};
-      hist[weekKey]={...hist[weekKey],saved:new Date().toISOString(),snapshot:s.schedules[weekKey]};
-      return {...s,weeklyHistory:hist};
-    });
-    setAutoMsg("Schedule saved to history.");
-    setTimeout(()=>setAutoMsg(""),3000);
-  };
-
-  const prevWeek=()=>{const d=new Date(weekKey);d.setDate(d.getDate()-7);setWeekKey(getWeekKey(d));};
-  const nextWeek=()=>{const d=new Date(weekKey);d.setDate(d.getDate()+7);setWeekKey(getWeekKey(d));};
-
-  const shiftColor = (s) => {
-    if(s==="OFF") return {bg:"#1A0F1F",color:BA.textMuted};
-    if(s==="VAC") return {bg:"#052E1C",color:BA.green};
-    if(s&&s.startsWith("6")||s&&s.startsWith("7")) return {bg:"#1B1040",color:"#A78BFA"};
-    if(s&&s.startsWith("9")) return {bg:"#0F2335",color:"#38BDF8"};
-    if(s&&s.startsWith("11")) return {bg:"#2A1505",color:BA.gold};
-    if(s&&s.startsWith("2")) return {bg:"#1F1005",color:"#FB923C"};
-    if(s&&s.startsWith("3")) return {bg:"#2D0A0A",color:"#F87171"};
-    return {bg:BA.cardLight,color:BA.text};
-  };
-
-  const hasRequest = (agentId,day) => {
-    return store.specialRequests.some(r=>r.agentId===agentId&&r.weekKey===weekKey&&r.day===day);
-  };
-
-  const groupedAgents = {};
-  agents.forEach(a=>{
-    if(!groupedAgents[a.team]) groupedAgents[a.team]=[];
-    groupedAgents[a.team].push(a);
   });
-
-  return (
-    <div>
-      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:20,flexWrap:"wrap",gap:12}}>
-        <div>
-          <h2 style={{fontSize:20,fontWeight:700,color:BA.text}}>Weekly Schedule</h2>
-          <div style={{fontSize:12,color:BA.textMuted,marginTop:2}}>Manage team schedules, shifts and time-off</div>
-        </div>
-        <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
-          <Btn onClick={prevWeek} variant="ghost">&#8592; Prev</Btn>
-          <div style={{padding:"8px 16px",background:BA.cardLight,borderRadius:7,fontSize:13,fontWeight:600,color:BA.gold,border:`1px solid ${BA.border}`}}>
-            Week of {weekKey}
-          </div>
-          <Btn onClick={nextWeek} variant="ghost">Next &#8594;</Btn>
-          <select value={filterTeam} onChange={e=>setFilterTeam(e.target.value)} style={{padding:"8px 12px",background:BA.accent,border:`1px solid ${BA.border}`,borderRadius:7,color:BA.text,fontSize:12,fontFamily:"'Montserrat',sans-serif"}}>
-            <option>All</option>
-            {TEAMS.map(t=><option key={t}>{t}</option>)}
-          </select>
-          <Btn onClick={autoGenerate} variant="gold">Auto-Generate</Btn>
-          <Btn onClick={saveToHistory} variant="ghost">Save</Btn>
-        </div>
-      </div>
-
-      {autoMsg && <div style={{background:"#052E1C",border:`1px solid ${BA.green}`,color:BA.green,padding:"10px 16px",borderRadius:8,marginBottom:16,fontSize:13}}>{autoMsg}</div>}
-
-      <div style={{overflowX:"auto"}}>
-        <table style={{width:"100%",borderCollapse:"collapse",fontSize:12,minWidth:900}}>
-          <thead>
-            <tr style={{background:BA.darker}}>
-              <th style={{padding:"10px 14px",textAlign:"left",color:BA.textMuted,fontWeight:600,width:200,borderBottom:`1px solid ${BA.border}`}}>Agent</th>
-              <th style={{padding:"10px 4px",textAlign:"left",color:BA.textMuted,fontWeight:600,width:80,borderBottom:`1px solid ${BA.border}`}}>Team</th>
-              {DAYS.map((d,i)=>(
-                <th key={d} style={{padding:"10px 6px",textAlign:"center",color:BA.gold,fontWeight:700,borderBottom:`1px solid ${BA.border}`,minWidth:110}}>
-                  <div>{d.substring(0,3)}</div>
-                  <div style={{fontSize:10,color:BA.textMuted,fontWeight:400}}>{weekDates[i]}</div>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {Object.entries(groupedAgents).map(([team,tagents])=>(
-              <>
-                <tr key={`h-${team}`}>
-                  <td colSpan={9} style={{padding:"8px 14px",background:BA.accent,color:BA.purpleLight,fontWeight:700,fontSize:11,letterSpacing:1,textTransform:"uppercase",borderTop:`1px solid ${BA.border}`}}>{team}</td>
-                </tr>
-                {tagents.map(agent=>{
-                  const agSched = schedule[agent.id]||{};
-                  const isNR = !store.specialRequests.some(r=>r.agentId===agent.id&&r.weekKey===weekKey);
-                  return (
-                    <tr key={agent.id} style={{borderBottom:`1px solid ${BA.border}`}}>
-                      <td style={{padding:"8px 14px",color:BA.text,fontWeight:500}}>
-                        {agent.name}
-                        {isNR && <span style={{marginLeft:6,fontSize:9,background:"#1A1030",color:BA.textMuted,padding:"1px 5px",borderRadius:3,border:`1px solid ${BA.border}`}}>NR</span>}
-                      </td>
-                      <td style={{padding:"8px 4px",fontSize:10,color:BA.textMuted}}>{agent.team.split("/")[0].trim()}</td>
-                      {DAYS.map(day=>{
-                        const val = agSched[day]||"";
-                        const sc = shiftColor(val);
-                        const hasReq = hasRequest(agent.id,day);
-                        return (
-                          <td key={day} style={{padding:"4px 4px",textAlign:"center",position:"relative"}}>
-                            {hasReq && <span style={{position:"absolute",top:2,right:4,width:6,height:6,borderRadius:"50%",background:BA.gold,zIndex:1}}></span>}
-                            <select value={val} onChange={e=>setShift(agent.id,day,e.target.value)}
-                              style={{width:"100%",padding:"5px 4px",background:sc.bg,border:`1px solid ${hasReq?"#92400E":BA.border}`,borderRadius:5,color:sc.color,fontSize:11,fontFamily:"'Montserrat',sans-serif",fontWeight:600,cursor:"pointer",appearance:"none",textAlign:"center"}}>
-                              <option value="">--</option>
-                              {SHIFTS.map(s=><option key={s} value={s}>{s}</option>)}
-                            </select>
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })}
-              </>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div style={{marginTop:12,display:"flex",gap:16,flexWrap:"wrap"}}>
-        {[["7am-3pm","#A78BFA"],["9am-5pm","#38BDF8"],["11am-7pm",BA.gold],["2pm-10pm","#FB923C"],["3pm-11pm","#F87171"],["OFF",BA.textMuted],["VAC",BA.green]].map(([s,c])=>(
-          <div key={s} style={{display:"flex",alignItems:"center",gap:5,fontSize:11,color:BA.textMuted}}>
-            <span style={{width:10,height:10,borderRadius:2,background:c,display:"inline-block"}}></span>{s}
-          </div>
-        ))}
-        <div style={{fontSize:11,color:BA.textMuted,display:"flex",alignItems:"center",gap:5}}>
-          <span style={{width:6,height:6,borderRadius:"50%",background:BA.gold,display:"inline-block"}}></span> Has special request
-        </div>
-      </div>
-    </div>
-  );
+  Object.keys(r.blockedShiftsPerDay).forEach(d => { r.blockedShiftsPerDay[d] = [...new Set(r.blockedShiftsPerDay[d])]; });
+  return r;
 }
 
-function RequestsTab({store,update,session}) {
-  const [form,setForm]=useState({agentId:"",weekKey:getWeekKey(new Date()),day:"Monday",requestedShift:"OFF",note:""});
-  const [csvMsg,setCsvMsg]=useState("");
-  const fileRef=useRef();
+// ─── AI SCHEDULER ─────────────────────────────────────────
+function runAIScheduler(agents, preferences, existing, departments, conditions) {
+  const schedule = {}; const byDept = {};
+  agents.filter(a => a.active !== false).forEach(a => { (byDept[a.dept] = byDept[a.dept] || []).push(a); });
+  const prefMap = {}; (preferences || []).forEach(p => { prefMap[p.agentId] = p; });
+  DAYS.forEach(d => { schedule[d] = {}; });
 
-  const submit=()=>{
-    if(!form.agentId) return;
-    update(s=>({...s,specialRequests:[...s.specialRequests,{...form,id:Date.now()+"",createdAt:new Date().toISOString(),status:"pending"}]}));
-    setForm({...form,note:""});
-  };
+  Object.entries(byDept).forEach(([deptId, da]) => {
+    const isNight = deptId === "ns-crew";
+    const baseShifts = isNight ? SHIFTS.filter(s => s.id === "10-6n") : SHIFTS.filter(s => s.id !== "10-6n");
+    const sorted = [...da].sort((a, b) => (b.stars || 3) - (a.stars || 3));
 
-  const updateStatus=(id,status)=>update(s=>({...s,specialRequests:s.specialRequests.map(r=>r.id===id?{...r,status}:r)}));
-  const deleteReq=(id)=>update(s=>({...s,specialRequests:s.specialRequests.filter(r=>r.id!==id)}));
+    sorted.forEach(agent => {
+      const pref = prefMap[agent.id]; const conds = resolveConditions(agent.id, conditions);
+      const plan = {}; DAYS.forEach(d => { plan[d] = null; });
 
-  const handleCSV=(e)=>{
-    const file=e.target.files[0];
-    if(!file) return;
-    const reader=new FileReader();
-    reader.onload=(ev)=>{
-      const text=ev.target.result;
-      const lines=text.split("\n").filter(l=>l.trim());
-      const headers=lines[0].split(",").map(h=>h.trim().toLowerCase().replace(/"/g,""));
-      let count=0;
-      const newReqs=[];
-      for(let i=1;i<lines.length;i++){
-        const cols=lines[i].split(",").map(c=>c.trim().replace(/"/g,""));
-        if(!cols[0]) continue;
-        const row={};
-        headers.forEach((h,j)=>row[h]=cols[j]||"");
-        const nameKey=headers.find(h=>h.includes("name")||h.includes("agent"));
-        const dayKey=headers.find(h=>h.includes("day"));
-        const shiftKey=headers.find(h=>h.includes("shift")||h.includes("request")||h.includes("time"));
-        const noteKey=headers.find(h=>h.includes("note")||h.includes("comment")||h.includes("reason"));
-        const agentName=row[nameKey]||"";
-        const agent=store.agents.find(a=>a.name.toLowerCase().includes(agentName.toLowerCase())||agentName.toLowerCase().includes(a.name.split(" ")[0].toLowerCase()));
-        if(!agent) continue;
-        const rawDay=row[dayKey]||"";
-        const day=DAYS.find(d=>d.toLowerCase().startsWith(rawDay.toLowerCase().substring(0,3)))||rawDay||"Monday";
-        const rawShift=row[shiftKey]||"OFF";
-        const shift=SHIFTS.find(s=>s.toLowerCase()===rawShift.toLowerCase())||"OFF";
-        newReqs.push({id:Date.now()+"_"+i,agentId:agent.id,weekKey:row["week"]||getWeekKey(new Date()),day,requestedShift:shift,note:row[noteKey]||"",createdAt:new Date().toISOString(),status:"pending",fromCSV:true});
-        count++;
+      // Forced OFF
+      Object.keys(conds.forcedOffDays).forEach(d => { plan[d] = "OFF"; });
+
+      // Apply prefs respecting conditions
+      if (pref?.days) DAYS.forEach(d => {
+        if (plan[d]) return;
+        const v = pref.days[d]; if (!v) return;
+        if (v === "OFF") { if (!(conds.noWeekendOff && WEEKEND_DAYS.includes(d))) plan[d] = "OFF"; }
+        else if (v === "VAC") plan[d] = "VAC";
+        else { if (conds.allowedShifts && !conds.allowedShifts.includes(v)) return; if (conds.blockedShiftsPerDay[d]?.includes(v)) return; plan[d] = v; }
+      });
+
+      // Ensure 2 OFF days
+      const offCount = DAYS.filter(d => plan[d] === "OFF" || plan[d] === "VAC").length;
+      let need = 2 - offCount;
+      if (need > 0) {
+        const pool = DAYS.filter(d => !plan[d] && !(conds.noWeekendOff && WEEKEND_DAYS.includes(d)));
+        const fallback = pool.length >= need ? pool : DAYS.filter(d => !plan[d]);
+        for (let i = 0; i < need && fallback.length > 0; i++) {
+          const idx = agent.stars >= 4 ? Math.floor(Math.random() * fallback.length) : Math.max(0, fallback.length - 1 - Math.floor(Math.random() * 2));
+          plan[fallback[idx]] = "OFF"; fallback.splice(idx, 1);
+        }
       }
-      update(s=>({...s,specialRequests:[...s.specialRequests,...newReqs]}));
-      setCsvMsg(`Imported ${count} requests from CSV.`);
-      setTimeout(()=>setCsvMsg(""),4000);
-    };
-    reader.readAsText(file);
-    e.target.value="";
-  };
 
-  const getAgent=(id)=>store.agents.find(a=>a.id===id);
-  const grouped={};
-  store.specialRequests.forEach(r=>{
-    const k=r.weekKey||"unknown";
-    if(!grouped[k]) grouped[k]=[];
-    grouped[k].push(r);
-  });
+      // Fill remaining
+      DAYS.forEach(d => {
+        if (plan[d]) return;
+        let avail = [...baseShifts];
+        if (conds.allowedShifts) avail = avail.filter(s => conds.allowedShifts.includes(s.id));
+        if (conds.blockedShiftsPerDay[d]) avail = avail.filter(s => !conds.blockedShiftsPerDay[d].includes(s.id));
+        if (avail.length === 0) { plan[d] = "OFF"; return; }
+        const ps = pref?.preferredShift;
+        if (ps && avail.find(s => s.id === ps) && Math.random() < (agent.stars || 3) / 5) plan[d] = ps;
+        else plan[d] = avail[Math.floor(Math.random() * avail.length)].id;
+      });
 
-  return (
-    <div>
-      <h2 style={{fontSize:20,fontWeight:700,color:BA.text,marginBottom:4}}>Special Requests</h2>
-      <div style={{fontSize:12,color:BA.textMuted,marginBottom:20}}>Manage agent time-off and shift requests</div>
-
-      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16,marginBottom:24}}>
-        <Card>
-          <div style={{fontSize:14,fontWeight:700,color:BA.text,marginBottom:16}}>Add Manual Request</div>
-          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}}>
-            <div>
-              <label style={{fontSize:11,color:BA.textMuted,display:"block",marginBottom:4}}>Agent</label>
-              <select value={form.agentId} onChange={e=>setForm({...form,agentId:e.target.value})} style={{width:"100%",padding:"8px",background:BA.accent,border:`1px solid ${BA.border}`,borderRadius:6,color:BA.text,fontSize:12,fontFamily:"'Montserrat',sans-serif"}}>
-                <option value="">Select agent...</option>
-                {store.agents.filter(a=>a.active).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label style={{fontSize:11,color:BA.textMuted,display:"block",marginBottom:4}}>Week</label>
-              <input type="date" value={form.weekKey} onChange={e=>setForm({...form,weekKey:getWeekKey(new Date(e.target.value))})} style={{width:"100%",padding:"8px",background:BA.accent,border:`1px solid ${BA.border}`,borderRadius:6,color:BA.text,fontSize:12,fontFamily:"'Montserrat',sans-serif"}} />
-            </div>
-            <div>
-              <label style={{fontSize:11,color:BA.textMuted,display:"block",marginBottom:4}}>Day</label>
-              <select value={form.day} onChange={e=>setForm({...form,day:e.target.value})} style={{width:"100%",padding:"8px",background:BA.accent,border:`1px solid ${BA.border}`,borderRadius:6,color:BA.text,fontSize:12,fontFamily:"'Montserrat',sans-serif"}}>
-                {DAYS.map(d=><option key={d}>{d}</option>)}
-              </select>
-            </div>
-            <div>
-              <label style={{fontSize:11,color:BA.textMuted,display:"block",marginBottom:4}}>Requested Shift</label>
-              <select value={form.requestedShift} onChange={e=>setForm({...form,requestedShift:e.target.value})} style={{width:"100%",padding:"8px",background:BA.accent,border:`1px solid ${BA.border}`,borderRadius:6,color:BA.text,fontSize:12,fontFamily:"'Montserrat',sans-serif"}}>
-                {SHIFTS.map(s=><option key={s}>{s}</option>)}
-              </select>
-            </div>
-          </div>
-          <div style={{marginBottom:12}}>
-            <label style={{fontSize:11,color:BA.textMuted,display:"block",marginBottom:4}}>Note / Reason</label>
-            <textarea value={form.note} onChange={e=>setForm({...form,note:e.target.value})} rows={2} style={{width:"100%",padding:"8px",background:BA.accent,border:`1px solid ${BA.border}`,borderRadius:6,color:BA.text,fontSize:12,resize:"none",fontFamily:"'Montserrat',sans-serif"}} />
-          </div>
-          <Btn onClick={submit} variant="gold">Add Request</Btn>
-        </Card>
-
-        <Card>
-          <div style={{fontSize:14,fontWeight:700,color:BA.text,marginBottom:16}}>Import from CSV</div>
-          <div style={{fontSize:12,color:BA.textMuted,marginBottom:12,lineHeight:1.7}}>
-            Upload a <strong style={{color:BA.text}}>Special Request.csv</strong> file.<br/>
-            Expected columns: <code style={{color:BA.purpleLight}}>Agent Name, Day, Shift/Request, Note</code><br/>
-            Optionally include a <code style={{color:BA.purpleLight}}>Week</code> column (YYYY-MM-DD).
-          </div>
-          {csvMsg && <div style={{background:"#052E1C",color:BA.green,padding:"8px 12px",borderRadius:6,fontSize:12,marginBottom:12}}>{csvMsg}</div>}
-          <input ref={fileRef} type="file" accept=".csv,.xlsx" onChange={handleCSV} style={{display:"none"}} />
-          <Btn onClick={()=>fileRef.current.click()} variant="primary">Upload CSV / XLSX</Btn>
-          <div style={{marginTop:12,fontSize:11,color:BA.textMuted}}>Agents are matched by name (fuzzy). Unrecognized entries are skipped.</div>
-        </Card>
-      </div>
-
-      <div>
-        {Object.entries(grouped).sort((a,b)=>b[0].localeCompare(a[0])).map(([week,reqs])=>(
-          <div key={week} style={{marginBottom:20}}>
-            <div style={{fontSize:13,fontWeight:700,color:BA.gold,marginBottom:10,display:"flex",alignItems:"center",gap:8}}>
-              Week of {week} <Badge color="gray">{reqs.length} requests</Badge>
-            </div>
-            <table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}>
-              <thead>
-                <tr style={{background:BA.darker}}>
-                  {["Agent","Team","Day","Requested","Note","Source","Status","Actions"].map(h=>(
-                    <th key={h} style={{padding:"8px 10px",textAlign:"left",color:BA.textMuted,fontWeight:600,borderBottom:`1px solid ${BA.border}`}}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {reqs.map(r=>{
-                  const ag=getAgent(r.agentId);
-                  return (
-                    <tr key={r.id} style={{borderBottom:`1px solid ${BA.border}`}}>
-                      <td style={{padding:"8px 10px",color:BA.text,fontWeight:500}}>{ag?.name||"Unknown"}</td>
-                      <td style={{padding:"8px 10px",color:BA.textMuted,fontSize:11}}>{ag?.team||""}</td>
-                      <td style={{padding:"8px 10px",color:BA.text}}>{r.day}</td>
-                      <td style={{padding:"8px 10px"}}><Badge color={r.requestedShift==="OFF"?"gray":r.requestedShift==="VAC"?"green":"purple"}>{r.requestedShift}</Badge></td>
-                      <td style={{padding:"8px 10px",color:BA.textMuted,fontSize:11,maxWidth:150,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{r.note||"-"}</td>
-                      <td style={{padding:"8px 10px"}}>{r.fromCSV?<Badge color="gold">CSV</Badge>:<Badge color="gray">Manual</Badge>}</td>
-                      <td style={{padding:"8px 10px"}}>
-                        <select value={r.status} onChange={e=>updateStatus(r.id,e.target.value)} style={{padding:"4px 8px",background:r.status==="approved"?"#052E1C":r.status==="rejected"?"#3B0A0A":BA.accent,border:`1px solid ${BA.border}`,borderRadius:4,color:r.status==="approved"?BA.green:r.status==="rejected"?BA.red:BA.text,fontSize:11,fontFamily:"'Montserrat',sans-serif"}}>
-                          <option value="pending">Pending</option>
-                          <option value="approved">Approved</option>
-                          <option value="rejected">Rejected</option>
-                        </select>
-                      </td>
-                      <td style={{padding:"8px 10px"}}>
-                        <button onClick={()=>deleteReq(r.id)} style={{background:"#3B0A0A",color:BA.red,border:"none",borderRadius:4,padding:"3px 8px",fontSize:11,cursor:"pointer",fontFamily:"'Montserrat',sans-serif"}}>Del</button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ))}
-        {Object.keys(grouped).length===0 && <div style={{textAlign:"center",color:BA.textMuted,padding:40,fontSize:14}}>No special requests yet.</div>}
-      </div>
-    </div>
-  );
-}
-
-function StudyTab({store,update,session}) {
-  const [form,setForm]=useState({agentId:"",university:"",active:true,schedule:[{day:"Monday",startHour:"8",endHour:"12"}],preferredShift:"3pm-11pm",note:""});
-  const [editId,setEditId]=useState(null);
-
-  const addDay=()=>setForm({...form,schedule:[...form.schedule,{day:"Monday",startHour:"8",endHour:"12"}]});
-  const removeDay=(i)=>setForm({...form,schedule:form.schedule.filter((_,j)=>j!==i)});
-  const updateDay=(i,k,v)=>setForm({...form,schedule:form.schedule.map((s,j)=>j===i?{...s,[k]:v}:s)});
-
-  const submit=()=>{
-    if(!form.agentId||!form.university) return;
-    update(s=>{
-      const ex=s.studyExceptions.filter(e=>e.id!==editId);
-      return {...s,studyExceptions:[...ex,{...form,id:editId||Date.now()+"",createdAt:new Date().toISOString()}]};
+      DAYS.forEach(d => { schedule[d][agent.id] = plan[d]; });
     });
-    setForm({agentId:"",university:"",active:true,schedule:[{day:"Monday",startHour:"8",endHour:"12"}],preferredShift:"3pm-11pm",note:""});
-    setEditId(null);
+  });
+  return schedule;
+}
+
+function analyzeCoverage(schedule, agents, departments) {
+  const issues = [];
+  DAYS.forEach(day => {
+    departments.forEach(dept => {
+      const da = agents.filter(a => a.dept === dept.id && a.active !== false);
+      const w = da.filter(a => { const v = schedule[day]?.[a.id]; return v && v !== "OFF" && v !== "VAC"; });
+      if (w.length < dept.minPerDay) issues.push({ severity: w.length === 0 ? "critical" : "warning", day, dept: dept.name, have: w.length, need: dept.minPerDay });
+    });
+  });
+  return { issues };
+}
+
+// ─── CSS ──────────────────────────────────────────────────
+const css = `@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+:root{--bg:#0a0c10;--bg2:#12151c;--bg3:#1a1e28;--bg4:#232836;--border:rgba(255,255,255,0.06);--border2:rgba(255,255,255,0.12);--text:#e8ecf4;--text2:#8b93a8;--text3:#4a5168;--accent:#00d4aa;--accent2:#00b894;--accent-dim:rgba(0,212,170,0.1);--red:#ff4757;--red-dim:rgba(255,71,87,0.1);--amber:#ffa502;--amber-dim:rgba(255,165,2,0.1);--blue:#3b82f6;--blue-dim:rgba(59,130,246,0.1);--purple:#a78bfa;--purple-dim:rgba(167,139,250,0.1);--shadow:0 4px 24px rgba(0,0,0,0.4);--radius:12px}
+*{box-sizing:border-box;margin:0;padding:0}body,#root{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min-height:100vh}.app{min-height:100vh;background:var(--bg)}
+::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px}
+.login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;position:relative;overflow:hidden}.login-bg{position:absolute;inset:0;background:radial-gradient(ellipse at 30% 20%,rgba(0,212,170,0.08) 0%,transparent 60%),radial-gradient(ellipse at 70% 80%,rgba(59,130,246,0.06) 0%,transparent 60%)}.login-card{position:relative;background:var(--bg2);border:1px solid var(--border2);border-radius:20px;padding:48px 40px;width:100%;max-width:420px;box-shadow:var(--shadow)}.login-logo{font-family:'JetBrains Mono',monospace;font-size:28px;font-weight:700;letter-spacing:-0.03em;margin-bottom:4px}.login-logo span{color:var(--accent)}.login-sub{font-size:13px;color:var(--text2);margin-bottom:32px}.login-label{display:block;font-size:11px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:var(--text3);margin-bottom:8px}.login-input{width:100%;padding:12px 16px;background:var(--bg3);border:1px solid var(--border2);border-radius:10px;color:var(--text);font-family:'JetBrains Mono',monospace;font-size:14px;outline:none;transition:border-color 0.2s;margin-bottom:20px}.login-input:focus{border-color:var(--accent)}.login-input::placeholder{color:var(--text3)}.login-btn{width:100%;padding:13px;background:var(--accent);color:var(--bg);font-family:'DM Sans',sans-serif;font-size:14px;font-weight:700;border:none;border-radius:10px;cursor:pointer;transition:all 0.2s}.login-btn:hover{background:var(--accent2);transform:translateY(-1px);box-shadow:0 6px 20px rgba(0,212,170,0.3)}.login-err{color:var(--red);font-size:12px;margin-bottom:12px;padding:8px 12px;background:var(--red-dim);border-radius:8px;border:1px solid rgba(255,71,87,0.2)}.login-toggle{text-align:center;margin-top:20px;font-size:12px;color:var(--text3)}.login-toggle button{background:none;border:none;color:var(--accent);cursor:pointer;font-size:12px;font-weight:600;margin-left:4px}
+.topbar{display:flex;align-items:center;gap:12px;padding:14px 24px;border-bottom:1px solid var(--border);background:var(--bg2);position:sticky;top:0;z-index:100}.topbar-logo{font-family:'JetBrains Mono',monospace;font-size:16px;font-weight:700}.topbar-logo span{color:var(--accent)}.topbar-sep{width:1px;height:20px;background:var(--border2)}.topbar-role{font-size:11px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;padding:3px 10px;border-radius:6px}.topbar-role.admin{background:var(--accent-dim);color:var(--accent);border:1px solid rgba(0,212,170,0.2)}.topbar-role.agent{background:var(--blue-dim);color:var(--blue);border:1px solid rgba(59,130,246,0.2)}.topbar-right{margin-left:auto;display:flex;align-items:center;gap:12px}.topbar-user{font-size:12px;color:var(--text2);font-family:'JetBrains Mono',monospace}.topbar-btn{padding:6px 14px;background:var(--bg3);border:1px solid var(--border2);border-radius:8px;color:var(--text2);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;font-family:'DM Sans',sans-serif}.topbar-btn:hover{color:var(--text);border-color:var(--text3)}
+.nav{display:flex;gap:2px;padding:10px 24px;background:var(--bg2);border-bottom:1px solid var(--border);overflow-x:auto}.nav-btn{padding:8px 16px;border-radius:8px;font-size:13px;font-weight:500;border:none;background:transparent;color:var(--text2);cursor:pointer;transition:all 0.15s;white-space:nowrap;font-family:'DM Sans',sans-serif}.nav-btn:hover{color:var(--text);background:var(--bg3)}.nav-btn.active{color:var(--accent);background:var(--accent-dim)}
+.page{padding:24px;max-width:1400px;margin:0 auto}.page-title{font-size:20px;font-weight:700;margin-bottom:4px;letter-spacing:-0.02em}.page-sub{font-size:13px;color:var(--text2);margin-bottom:24px}
+.cards-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:24px}.stat-card{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:16px;position:relative;overflow:hidden}.stat-card::before{content:'';position:absolute;top:0;left:0;right:0;height:2px}.stat-card.green::before{background:var(--accent)}.stat-card.red::before{background:var(--red)}.stat-card.amber::before{background:var(--amber)}.stat-card.blue::before{background:var(--blue)}.stat-label{font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:var(--text3);margin-bottom:6px}.stat-val{font-family:'JetBrains Mono',monospace;font-size:24px;font-weight:700;line-height:1}.stat-val.green{color:var(--accent)}.stat-val.red{color:var(--red)}.stat-val.amber{color:var(--amber)}.stat-val.blue{color:var(--blue)}.stat-sub{font-size:11px;color:var(--text3);margin-top:4px}
+.panel{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;margin-bottom:20px}.panel-head{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--border);flex-wrap:wrap;gap:8px}.panel-title{font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:var(--text2)}.panel-body{padding:18px}
+.sched-grid{width:100%;overflow-x:auto}.sched-table{width:100%;border-collapse:collapse;font-size:12px}.sched-table th{padding:10px 8px;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text3);text-align:center;background:var(--bg3);border-bottom:1px solid var(--border);white-space:nowrap;position:sticky;top:0;z-index:2}.sched-table th:first-child{text-align:left;min-width:160px;position:sticky;left:0;z-index:3}.sched-table td{padding:4px 4px;text-align:center;border-bottom:1px solid var(--border);vertical-align:middle}.sched-table td:first-child{text-align:left;font-weight:500;position:sticky;left:0;background:var(--bg2);z-index:1;padding-left:12px}.sched-table tbody tr:hover td:first-child{background:var(--bg3)}.sched-table tbody tr:hover{background:rgba(255,255,255,0.02)}
+.sched-cell{display:inline-flex;align-items:center;justify-content:center;min-width:72px;padding:5px 8px;border-radius:6px;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:600;cursor:pointer;transition:all 0.12s;border:1px solid transparent;user-select:none}.sched-cell:hover{transform:scale(1.05);box-shadow:0 2px 8px rgba(0,0,0,0.3)}.sched-cell.off{background:var(--bg3);color:var(--text3);border-color:var(--border)}.sched-cell.vac{background:rgba(139,92,246,0.12);color:#a78bfa;border-color:rgba(139,92,246,0.25)}
+.dept-row td{background:var(--bg3)!important;padding:8px 12px!important;font-weight:700!important;font-size:12px!important;color:var(--accent)!important}
+.stars{display:inline-flex;gap:2px}.star{font-size:14px;cursor:pointer;transition:transform 0.1s}.star:hover{transform:scale(1.3)}.star.filled{filter:none}.star.empty{opacity:0.2}
+.form-row{display:flex;gap:12px;align-items:flex-end;margin-bottom:16px;flex-wrap:wrap}.form-group{display:flex;flex-direction:column;gap:6px}.form-label{font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--text3)}.form-input{padding:8px 12px;background:var(--bg3);border:1px solid var(--border2);border-radius:8px;color:var(--text);font-size:13px;outline:none;transition:border-color 0.2s;font-family:'DM Sans',sans-serif}.form-input:focus{border-color:var(--accent)}.form-select{padding:8px 12px;background:var(--bg3);border:1px solid var(--border2);border-radius:8px;color:var(--text);font-size:13px;outline:none;cursor:pointer;font-family:'DM Sans',sans-serif}
+.btn{padding:8px 16px;border-radius:8px;font-size:13px;font-weight:600;border:none;cursor:pointer;transition:all 0.15s;font-family:'DM Sans',sans-serif;display:inline-flex;align-items:center;gap:6px}.btn-primary{background:var(--accent);color:var(--bg)}.btn-primary:hover{background:var(--accent2);transform:translateY(-1px)}.btn-secondary{background:var(--bg3);color:var(--text2);border:1px solid var(--border2)}.btn-secondary:hover{color:var(--text);border-color:var(--text3)}.btn-danger{background:var(--red-dim);color:var(--red);border:1px solid rgba(255,71,87,0.2)}.btn-danger:hover{background:var(--red);color:#fff}.btn-sm{padding:5px 10px;font-size:11px}
+.issue-card{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:8px;margin-bottom:6px;font-size:12px}.issue-card.critical{background:var(--red-dim);border:1px solid rgba(255,71,87,0.2);color:var(--red)}.issue-card.warning{background:var(--amber-dim);border:1px solid rgba(255,165,2,0.2);color:var(--amber)}.issue-card.ok{background:var(--accent-dim);border:1px solid rgba(0,212,170,0.2);color:var(--accent)}
+.agent-row{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--border);transition:background 0.1s;flex-wrap:wrap}.agent-row:last-child{border-bottom:none}.agent-row:hover{background:rgba(255,255,255,0.02)}.agent-name{font-weight:600;font-size:13px;flex:1;min-width:0}.agent-avatar{width:32px;height:32px;border-radius:8px;background:var(--bg3);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:var(--text2);flex-shrink:0}
+.req-card{background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:8px}.req-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.req-name{font-weight:600;font-size:13px}.req-status{font-size:10px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;padding:2px 8px;border-radius:4px}.req-status.pending{background:var(--amber-dim);color:var(--amber)}.req-status.approved{background:var(--accent-dim);color:var(--accent)}.req-status.denied{background:var(--red-dim);color:var(--red)}.req-detail{font-size:12px;color:var(--text2)}
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;z-index:1000;padding:24px;backdrop-filter:blur(4px)}.modal{background:var(--bg2);border:1px solid var(--border2);border-radius:16px;padding:28px;width:100%;max-width:560px;box-shadow:var(--shadow);max-height:85vh;overflow-y:auto}.modal-title{font-size:16px;font-weight:700;margin-bottom:4px}.modal-sub{font-size:12px;color:var(--text2);margin-bottom:20px}
+.shift-picker{position:fixed;z-index:50;background:var(--bg2);border:1px solid var(--border2);border-radius:10px;padding:6px;box-shadow:var(--shadow);min-width:140px}.shift-opt{padding:6px 10px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;transition:background 0.1s;font-family:'JetBrains Mono',monospace;display:flex;align-items:center;gap:8px}.shift-opt:hover{background:var(--bg3)}.shift-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.my-sched{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}.my-day{background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:14px;text-align:center}.my-day-label{font-size:10px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:var(--text3);margin-bottom:8px}.my-day-shift{font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:700;padding:6px 10px;border-radius:6px}
+.pref-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}.pref-day{background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:10px;text-align:center}.pref-day-label{font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text3);margin-bottom:8px}
+.cond-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:6px;font-size:10px;font-weight:700;font-family:'JetBrains Mono',monospace;border:1px solid;margin:2px}.cond-detail{font-size:11px;color:var(--text2);margin-top:4px;line-height:1.5;font-family:'JetBrains Mono',monospace}.cond-card{background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:8px}.cond-card-header{display:flex;align-items:center;gap:10px;margin-bottom:6px}.cond-type-btn{display:flex;align-items:flex-start;gap:10px;padding:12px;border-radius:10px;border:1px solid var(--border);background:var(--bg3);cursor:pointer;transition:all 0.15s;text-align:left;width:100%;color:var(--text);font-family:'DM Sans',sans-serif}.cond-type-btn:hover{border-color:var(--accent);background:var(--bg4)}
+.class-entry{display:flex;gap:8px;align-items:center;padding:8px;background:var(--bg);border:1px solid var(--border);border-radius:8px;margin-bottom:6px;flex-wrap:wrap}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}.fade-in{animation:fadeIn 0.3s ease forwards}
+@media(max-width:900px){.my-sched,.pref-grid{grid-template-columns:repeat(4,1fr)}}@media(max-width:600px){.my-sched,.pref-grid{grid-template-columns:repeat(2,1fr)}.page{padding:16px}.cards-row{grid-template-columns:repeat(2,1fr)}}`;
+
+// ═══════════════════════════════════════════════════════════
+// COMPONENTS
+// ═══════════════════════════════════════════════════════════
+function Stars({ value, onChange, size = 14 }) {
+  return <span className="stars">{[1,2,3,4,5].map(i => <span key={i} className={`star ${i <= value ? "filled" : "empty"}`} style={{ fontSize: size }} onClick={e => { e.stopPropagation(); onChange?.(i); }} title={STAR_LABELS[i]}>{"\u2605"}</span>)}</span>;
+}
+function ShiftCell({ shiftId, onClick }) {
+  if (!shiftId || shiftId === "OFF") return <span className="sched-cell off" onClick={onClick}>OFF</span>;
+  if (shiftId === "VAC") return <span className="sched-cell vac" onClick={onClick}>VAC</span>;
+  const s = SHIFTS.find(x => x.id === shiftId);
+  if (!s) return <span className="sched-cell off" onClick={onClick}>{"\u2014"}</span>;
+  return <span className="sched-cell" onClick={onClick} style={{ background: shiftBg(shiftId), color: shiftColor(shiftId), borderColor: shiftBorder(shiftId) }}>{s.short}</span>;
+}
+function ShiftPicker({ onSelect, onClose, pos }) {
+  const ref = useRef(null);
+  useEffect(() => { const h = e => { if (ref.current && !ref.current.contains(e.target)) onClose(); }; document.addEventListener("mousedown", h); return () => document.removeEventListener("mousedown", h); }, [onClose]);
+  return <div className="shift-picker" ref={ref} style={{ top: pos?.y, left: pos?.x }}>{SHIFTS.map(s => <div key={s.id} className="shift-opt" onClick={() => onSelect(s.id)}><span className="shift-dot" style={{ background: shiftColor(s.id) }} />{s.label}</div>)}<div className="shift-opt" onClick={() => onSelect("OFF")}><span className="shift-dot" style={{ background: "#4a5168" }} /> OFF</div><div className="shift-opt" onClick={() => onSelect("VAC")}><span className="shift-dot" style={{ background: "#a78bfa" }} /> VAC</div></div>;
+}
+function CondChips({ agentId, conditions }) {
+  const ac = (conditions || []).filter(c => c.agentId === agentId);
+  if (!ac.length) return null;
+  return <div style={{ display: "flex", flexWrap: "wrap", gap: 2 }}>{ac.map((c, i) => { const t = CONDITION_TYPES.find(x => x.id === c.type); return <span key={i} className="cond-chip" style={{ color: t?.color, borderColor: (t?.color || "#888") + "44", background: (t?.color || "#888") + "15" }}>{t?.icon} {t?.label}</span>; })}</div>;
+}
+
+// ═══════════════════════════════════════════════════════════
+// ADMIN SCHEDULE
+// ═══════════════════════════════════════════════════════════
+function AdminSchedule({ agents, schedule, setSchedule, departments, weekLabel, conditions }) {
+  const [picker, setPicker] = useState(null);
+  const grouped = useMemo(() => { const g = {}; departments.forEach(d => { g[d.id] = agents.filter(a => a.dept === d.id && a.active !== false); }); return g; }, [agents, departments]);
+  const cov = useMemo(() => analyzeCoverage(schedule, agents, departments), [schedule, agents, departments]);
+  const onCell = (aid, day, e) => { const r = e.currentTarget.getBoundingClientRect(); setPicker({ agentId: aid, day, x: Math.min(r.left, window.innerWidth - 160), y: r.bottom + 4 }); };
+  const onSelect = sid => { if (!picker) return; const ns = { ...schedule }; DAYS.forEach(d => { if (!ns[d]) ns[d] = {}; }); ns[picker.day] = { ...ns[picker.day], [picker.agentId]: sid }; setSchedule(ns); save(SK.schedule, ns); setPicker(null); };
+  return <div className="fade-in"><div className="page-title">Weekly Schedule</div><div className="page-sub">{weekLabel} · Click any cell to change</div>
+    {cov.issues.length > 0 && <div className="panel" style={{ marginBottom: 20 }}><div className="panel-head"><span className="panel-title">{"\u26A0"} Coverage Issues ({cov.issues.length})</span></div><div className="panel-body">{cov.issues.slice(0, 8).map((iss, i) => <div key={i} className={`issue-card ${iss.severity}`}>{iss.severity === "critical" ? "\u{1F6A8}" : "\u26A0\uFE0F"} <strong>{iss.dept}</strong> on {iss.day}: {iss.have}/{iss.need} agents</div>)}</div></div>}
+    <div className="panel"><div className="sched-grid"><table className="sched-table"><thead><tr><th style={{ textAlign: "left" }}>Agent</th>{DAYS.map(d => <th key={d}>{d}</th>)}<th>Stars</th><th>Cond.</th></tr></thead><tbody>
+      {departments.map(dept => { const da = grouped[dept.id] || []; if (!da.length) return null; return [<tr key={`d-${dept.id}`} className="dept-row"><td colSpan={10}>{dept.icon} {dept.name} ({da.length})</td></tr>, ...da.map(a => <tr key={a.id}><td style={{ fontSize: 12 }}>{a.name}</td>{DAYS.map(d => <td key={d}><ShiftCell shiftId={schedule[d]?.[a.id]} onClick={e => onCell(a.id, d, e)} /></td>)}<td><Stars value={a.stars || 3} size={12} /></td><td><CondChips agentId={a.id} conditions={conditions} /></td></tr>)]; })}
+    </tbody></table></div></div>{picker && <ShiftPicker pos={picker} onSelect={onSelect} onClose={() => setPicker(null)} />}</div>;
+}
+
+// ═══════════════════════════════════════════════════════════
+// ADMIN ROSTER
+// ═══════════════════════════════════════════════════════════
+function AdminRoster({ agents, setAgents, departments, conditions }) {
+  const [showAdd, setShowAdd] = useState(false);
+  const [nf, setNf] = useState(""); const [nl, setNl] = useState(""); const [nd, setNd] = useState(departments[0]?.id || ""); const [np, setNp] = useState(""); const [filter, setFilter] = useState("all");
+  const add = () => { if (!nf.trim() || !nl.trim() || np.length !== 4) return; const id = `${nf.trim()}.${nl.trim()}`.toLowerCase().replace(/\s+/g, ""); if (agents.find(a => a.id === id)) return; const u = [...agents, { id, name: `${nf.trim()} ${nl.trim()}`, dept: nd, pin: np, stars: 3, active: true }]; setAgents(u); save(SK.agents, u); setNf(""); setNl(""); setNp(""); setShowAdd(false); };
+  const filtered = filter === "all" ? agents : agents.filter(a => a.dept === filter);
+  return <div className="fade-in"><div className="page-title">Agent Roster</div><div className="page-sub">{agents.length} agents · {agents.filter(a => a.active !== false).length} active</div>
+    <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}><button className="btn btn-primary" onClick={() => setShowAdd(true)}>+ Add Agent</button><select className="form-select" value={filter} onChange={e => setFilter(e.target.value)}><option value="all">All Departments</option>{departments.map(d => <option key={d.id} value={d.id}>{d.icon} {d.name}</option>)}</select></div>
+    {showAdd && <div className="modal-overlay" onClick={() => setShowAdd(false)}><div className="modal" onClick={e => e.stopPropagation()}><div className="modal-title">Add New Agent</div><div className="modal-sub">Login: Firstname.Lastname + 4-digit PIN</div>
+      <div className="form-row"><div className="form-group" style={{ flex: 1 }}><label className="form-label">First Name</label><input className="form-input" value={nf} onChange={e => setNf(e.target.value)} placeholder="Carlos" /></div><div className="form-group" style={{ flex: 1 }}><label className="form-label">Last Name</label><input className="form-input" value={nl} onChange={e => setNl(e.target.value)} placeholder="Amador" /></div></div>
+      <div className="form-row"><div className="form-group" style={{ flex: 1 }}><label className="form-label">Department</label><select className="form-select" style={{ width: "100%" }} value={nd} onChange={e => setNd(e.target.value)}>{departments.map(d => <option key={d.id} value={d.id}>{d.icon} {d.name}</option>)}</select></div><div className="form-group"><label className="form-label">PIN</label><input className="form-input" value={np} onChange={e => setNp(e.target.value.replace(/\D/g, "").slice(0, 4))} placeholder="0000" maxLength={4} style={{ width: 100, fontFamily: "'JetBrains Mono', monospace", letterSpacing: "0.2em" }} /></div></div>
+      {nf && nl && <div style={{ fontSize: 12, color: "var(--text3)", marginBottom: 12, fontFamily: "'JetBrains Mono', monospace" }}>Login: {nf.trim().toLowerCase()}.{nl.trim().toLowerCase()}</div>}
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button className="btn btn-secondary" onClick={() => setShowAdd(false)}>Cancel</button><button className="btn btn-primary" onClick={add} disabled={!nf.trim() || !nl.trim() || np.length !== 4}>Add</button></div></div></div>}
+    <div className="panel"><div className="panel-body" style={{ padding: 0 }}>{filtered.map(a => <div key={a.id} className="agent-row" style={{ opacity: a.active === false ? 0.4 : 1 }}>
+      <div className="agent-avatar">{a.name.split(" ").map(n => n[0]).join("").slice(0, 2)}</div><div className="agent-name">{a.name}</div><CondChips agentId={a.id} conditions={conditions} />
+      <select className="form-select" value={a.dept} onChange={e => { const u = agents.map(x => x.id === a.id ? { ...x, dept: e.target.value } : x); setAgents(u); save(SK.agents, u); }} style={{ fontSize: 11, padding: "4px 8px" }}>{departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+      <Stars value={a.stars || 3} onChange={v => { const u = agents.map(x => x.id === a.id ? { ...x, stars: v } : x); setAgents(u); save(SK.agents, u); }} />
+      <button className="btn btn-sm btn-secondary" onClick={() => { const u = agents.map(x => x.id === a.id ? { ...x, active: !x.active } : x); setAgents(u); save(SK.agents, u); }}>{a.active !== false ? "Deactivate" : "Activate"}</button>
+      <button className="btn btn-sm btn-danger" onClick={() => { const u = agents.filter(x => x.id !== a.id); setAgents(u); save(SK.agents, u); }}>{"\u2715"}</button>
+    </div>)}{!filtered.length && <div style={{ padding: 24, textAlign: "center", color: "var(--text3)" }}>No agents</div>}</div></div></div>;
+}
+
+// ═══════════════════════════════════════════════════════════
+// ADMIN CONDITIONS
+// ═══════════════════════════════════════════════════════════
+function AdminConditions({ agents, conditions, setConditions }) {
+  const [show, setShow] = useState(false);
+  const [sa, setSa] = useState(""); const [st, setSt] = useState(""); const [sd, setSd] = useState([]); const [sb, setSb] = useState([]);
+  const [cls, setCls] = useState([{ day: "Mon", startHour: 18, endHour: 22 }]);
+  const [fa, setFa] = useState("all");
+
+  const add = () => {
+    if (!sa || !st) return;
+    const c = { id: Date.now().toString(), agentId: sa, type: st };
+    if (st === "restricted-day") c.days = [...sd];
+    if (st === "blocked-shifts-day") { c.days = [...sd]; c.blockedShifts = [...sb]; }
+    if (st === "class-schedule") c.classes = cls.map(x => ({ ...x }));
+    const u = [...conditions, c]; setConditions(u); save(SK.conditions, u); reset();
   };
+  const reset = () => { setSa(""); setSt(""); setSd([]); setSb([]); setCls([{ day: "Mon", startHour: 18, endHour: 22 }]); setShow(false); };
+  const rem = id => { const u = conditions.filter(c => c.id !== id); setConditions(u); save(SK.conditions, u); };
+  const togD = d => setSd(p => p.includes(d) ? p.filter(x => x !== d) : [...p, d]);
+  const togS = s => setSb(p => p.includes(s) ? p.filter(x => x !== s) : [...p, s]);
 
-  const edit=(ex)=>{setForm({...ex});setEditId(ex.id);};
-  const del=(id)=>update(s=>({...s,studyExceptions:s.studyExceptions.filter(e=>e.id!==id)}));
-  const toggle=(id)=>update(s=>({...s,studyExceptions:s.studyExceptions.map(e=>e.id===id?{...e,active:!e.active}:e)}));
-  const getAgent=(id)=>store.agents.find(a=>a.id===id);
+  const active = agents.filter(a => a.active !== false);
+  const filtered = fa === "all" ? conditions : conditions.filter(c => c.agentId === fa);
+  const grouped = {}; filtered.forEach(c => { (grouped[c.agentId] = grouped[c.agentId] || []).push(c); });
 
-  return (
-    <div>
-      <h2 style={{fontSize:20,fontWeight:700,color:BA.text,marginBottom:4}}>Study Exceptions</h2>
-      <div style={{fontSize:12,color:BA.textMuted,marginBottom:20}}>Add university schedules for student agents — shifts will be auto-assigned around class times</div>
+  const needsExtra = st === "restricted-day" || st === "blocked-shifts-day" || st === "class-schedule";
 
-      <div style={{display:"grid",gridTemplateColumns:"400px 1fr",gap:20,marginBottom:24}}>
-        <Card>
-          <div style={{fontSize:14,fontWeight:700,color:BA.text,marginBottom:16}}>{editId?"Edit Exception":"Add Exception"}</div>
-          <div style={{marginBottom:10}}>
-            <label style={{fontSize:11,color:BA.textMuted,display:"block",marginBottom:4}}>Agent</label>
-            <select value={form.agentId} onChange={e=>setForm({...form,agentId:e.target.value})} style={{width:"100%",padding:"8px",background:BA.accent,border:`1px solid ${BA.border}`,borderRadius:6,color:BA.text,fontSize:12,fontFamily:"'Montserrat',sans-serif"}}>
-              <option value="">Select agent...</option>
-              {store.agents.filter(a=>a.active).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
-            </select>
+  return <div className="fade-in"><div className="page-title">Agent Conditions</div><div className="page-sub">Scheduling restrictions per agent — AI scheduler respects all conditions</div>
+    <div className="cards-row">
+      <div className="stat-card blue"><div className="stat-label">Total Conditions</div><div className="stat-val blue">{conditions.length}</div></div>
+      <div className="stat-card amber"><div className="stat-label">Agents w/ Conditions</div><div className="stat-val amber">{new Set(conditions.map(c => c.agentId)).size}</div></div>
+      <div className="stat-card green"><div className="stat-label">New Hire Rules</div><div className="stat-val green">{conditions.filter(c => c.type === "new-hire-rules").length}</div></div>
+      <div className="stat-card" style={{ borderTop: "2px solid var(--purple)" }}><div className="stat-label">Class Schedules</div><div className="stat-val" style={{ color: "var(--purple)" }}>{conditions.filter(c => c.type === "class-schedule").length}</div></div>
+    </div>
+    <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
+      <button className="btn btn-primary" onClick={() => setShow(true)}>+ Add Condition</button>
+      <select className="form-select" value={fa} onChange={e => setFa(e.target.value)}><option value="all">All Agents</option>{active.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+    </div>
+    {!Object.keys(grouped).length ? <div className="panel"><div className="panel-body" style={{ textAlign: "center", color: "var(--text3)", padding: 40 }}>No conditions set yet</div></div>
+      : Object.entries(grouped).map(([aid, conds]) => { const ag = agents.find(a => a.id === aid); return <div key={aid} className="panel" style={{ marginBottom: 12 }}>
+        <div className="panel-head"><span className="panel-title">{ag?.name || aid}</span><span style={{ fontSize: 11, color: "var(--text3)", fontFamily: "'JetBrains Mono', monospace" }}>{conds.length} condition{conds.length > 1 ? "s" : ""}</span></div>
+        <div className="panel-body" style={{ padding: "8px 14px" }}>{conds.map(c => { const ct = CONDITION_TYPES.find(t => t.id === c.type); return <div key={c.id} className="cond-card"><div className="cond-card-header"><span style={{ fontSize: 16 }}>{ct?.icon}</span><div style={{ flex: 1 }}><div style={{ fontWeight: 700, fontSize: 13, color: ct?.color }}>{ct?.label}</div><div className="cond-detail">
+          {c.type === "restricted-day" && `OFF on: ${(c.days || []).join(", ")}`}
+          {c.type === "blocked-shifts-day" && `${(c.days || []).join(", ")}: no ${(c.blockedShifts || []).map(s => SHIFTS.find(x => x.id === s)?.short || s).join(", ")}`}
+          {c.type === "class-schedule" && (c.classes || []).map(x => `${x.day} ${x.startHour}:00\u2013${x.endHour}:00`).join(" · ")}
+          {c.type === "new-hire-rules" && "No weekend OFF + middle shifts only (9\u20135, 11\u20137, 1\u20139)"}
+          {c.type === "no-weekend-off" && "Cannot have Sat/Sun as OFF"}
+          {c.type === "middle-shifts-only" && "Only 9\u20135, 11\u20137, 1\u20139"}
+          {c.type === "no-night-shifts" && "No 2\u201310, 3\u201311, or NS"}
+        </div></div><button className="btn btn-sm btn-danger" onClick={() => rem(c.id)}>{"\u2715"}</button></div></div>; })}</div></div>; })}
+
+    {show && <div className="modal-overlay" onClick={reset}><div className="modal" onClick={e => e.stopPropagation()}><div className="modal-title">Add Condition</div><div className="modal-sub">Select agent and restriction</div>
+      <div className="form-group" style={{ marginBottom: 16 }}><label className="form-label">Agent</label><select className="form-select" style={{ width: "100%" }} value={sa} onChange={e => setSa(e.target.value)}><option value="">Select agent...</option>{active.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></div>
+      <div className="form-label" style={{ marginBottom: 8 }}>Condition Type</div>
+      <div style={{ display: "grid", gap: 6, marginBottom: 16 }}>{CONDITION_TYPES.map(ct => <button key={ct.id} className="cond-type-btn" onClick={() => setSt(ct.id)} style={{ borderColor: st === ct.id ? ct.color : undefined, background: st === ct.id ? ct.color + "15" : undefined }}><span style={{ fontSize: 18 }}>{ct.icon}</span><div><div style={{ fontWeight: 700, fontSize: 13, color: st === ct.id ? ct.color : "var(--text)" }}>{ct.label}</div><div style={{ fontSize: 11, color: "var(--text3)", marginTop: 2 }}>{ct.desc}</div></div></button>)}</div>
+
+      {st === "restricted-day" && <div style={{ marginBottom: 16 }}><div className="form-label" style={{ marginBottom: 8 }}>Days (must be OFF)</div><div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{DAYS.map(d => <button key={d} className="btn btn-sm" onClick={() => togD(d)} style={{ background: sd.includes(d) ? "var(--accent)" : "var(--bg3)", color: sd.includes(d) ? "var(--bg)" : "var(--text2)", border: `1px solid ${sd.includes(d) ? "var(--accent)" : "var(--border)"}` }}>{d}</button>)}</div></div>}
+
+      {st === "blocked-shifts-day" && <><div style={{ marginBottom: 12 }}><div className="form-label" style={{ marginBottom: 8 }}>On Which Days</div><div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{DAYS.map(d => <button key={d} className="btn btn-sm" onClick={() => togD(d)} style={{ background: sd.includes(d) ? "var(--accent)" : "var(--bg3)", color: sd.includes(d) ? "var(--bg)" : "var(--text2)", border: `1px solid ${sd.includes(d) ? "var(--accent)" : "var(--border)"}` }}>{d}</button>)}</div></div>
+        <div style={{ marginBottom: 16 }}><div className="form-label" style={{ marginBottom: 8 }}>Block Which Shifts</div><div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{SHIFTS.map(s => <button key={s.id} className="btn btn-sm" onClick={() => togS(s.id)} style={{ background: sb.includes(s.id) ? shiftBg(s.id) : "var(--bg3)", color: sb.includes(s.id) ? shiftColor(s.id) : "var(--text2)", border: `1px solid ${sb.includes(s.id) ? shiftBorder(s.id) : "var(--border)"}` }}>{s.label}</button>)}</div></div></>}
+
+      {st === "class-schedule" && <div style={{ marginBottom: 16 }}><div className="form-label" style={{ marginBottom: 8 }}>Class Entries</div>
+        {cls.map((c, i) => <div key={i} className="class-entry">
+          <select className="form-select" value={c.day} onChange={e => setCls(p => p.map((x, j) => j === i ? { ...x, day: e.target.value } : x))} style={{ fontSize: 12 }}>{DAYS.map(d => <option key={d} value={d}>{d}</option>)}</select>
+          <span style={{ fontSize: 11, color: "var(--text3)" }}>from</span>
+          <select className="form-select" value={c.startHour} onChange={e => setCls(p => p.map((x, j) => j === i ? { ...x, startHour: parseInt(e.target.value) } : x))} style={{ fontSize: 12 }}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{h.toString().padStart(2, "0")}:00</option>)}</select>
+          <span style={{ fontSize: 11, color: "var(--text3)" }}>to</span>
+          <select className="form-select" value={c.endHour} onChange={e => setCls(p => p.map((x, j) => j === i ? { ...x, endHour: parseInt(e.target.value) } : x))} style={{ fontSize: 12 }}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{h.toString().padStart(2, "0")}:00</option>)}</select>
+          <button className="btn btn-sm btn-danger" onClick={() => setCls(p => p.filter((_, j) => j !== i))} style={{ padding: "4px 8px" }}>{"\u2715"}</button>
+        </div>)}
+        <button className="btn btn-sm btn-secondary" onClick={() => setCls(p => [...p, { day: "Mon", startHour: 18, endHour: 22 }])} style={{ marginTop: 4 }}>+ Add Class</button>
+      </div>}
+
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", borderTop: "1px solid var(--border)", paddingTop: 16 }}>
+        <button className="btn btn-secondary" onClick={reset}>Cancel</button>
+        <button className="btn btn-primary" onClick={add} disabled={!sa || !st || (st === "restricted-day" && !sd.length) || (st === "blocked-shifts-day" && (!sd.length || !sb.length)) || (st === "class-schedule" && !cls.length)}>Add Condition</button>
+      </div>
+    </div></div>}
+  </div>;
+}
+
+// ═══════════════════════════════════════════════════════════
+// ADMIN AI
+// ═══════════════════════════════════════════════════════════
+function AdminAI({ agents, schedule, setSchedule, preferences, departments, conditions }) {
+  const [running, setRunning] = useState(false); const [result, setResult] = useState(null);
+  const run = () => { setRunning(true); setTimeout(() => { const ns = runAIScheduler(agents, preferences, schedule, departments, conditions); setSchedule(ns); save(SK.schedule, ns); setResult(analyzeCoverage(ns, agents, departments)); setRunning(false); }, 800); };
+  return <div className="fade-in"><div className="page-title">AI Auto-Scheduler</div><div className="page-sub">Generates schedule weighted by star power, preferences, and conditions</div>
+    <div className="cards-row"><div className="stat-card blue"><div className="stat-label">Active Agents</div><div className="stat-val blue">{agents.filter(a => a.active !== false).length}</div></div><div className="stat-card green"><div className="stat-label">Preferences</div><div className="stat-val green">{preferences.length}</div></div><div className="stat-card amber"><div className="stat-label">Conditions</div><div className="stat-val amber">{conditions.length}</div></div><div className="stat-card" style={{ borderTop: "2px solid var(--purple)" }}><div className="stat-label">Departments</div><div className="stat-val" style={{ color: "var(--purple)" }}>{departments.length}</div></div></div>
+    <div className="panel"><div className="panel-head"><span className="panel-title">How it works</span></div><div className="panel-body" style={{ fontSize: 13, color: "var(--text2)", lineHeight: 1.8 }}>
+      <p>{"\u2605\u2605\u2605\u2605\u2605"} = ~80% preferred shift · {"\u2605\u2606\u2606\u2606\u2606"} = ~20% · 2 days off per agent · Night crew auto NS · <strong style={{ color: "#00d4aa" }}>New Hire rules</strong>: no weekend off + middle shifts only · <strong style={{ color: "#06b6d4" }}>Class schedules</strong>: auto-blocks overlapping shifts · <strong style={{ color: "#a78bfa" }}>Restricted days</strong>: forced OFF · All dept minimums targeted.</p>
+    </div></div>
+    <button className="btn btn-primary" onClick={run} disabled={running} style={{ padding: "14px 32px", fontSize: 15, marginBottom: 20 }}>{running ? "\u23F3 Running..." : "\u{1F916} Generate Schedule"}</button>
+    {result && <div className="panel fade-in"><div className="panel-head"><span className="panel-title">Results</span></div><div className="panel-body">{!result.issues.length ? <div className="issue-card ok">{"\u2705"} All departments have sufficient coverage!</div> : result.issues.map((iss, i) => <div key={i} className={`issue-card ${iss.severity}`}>{iss.severity === "critical" ? "\u{1F6A8}" : "\u26A0\uFE0F"} <strong>{iss.dept}</strong> on {iss.day}: {iss.have}/{iss.need}</div>)}</div></div>}
+  </div>;
+}
+
+// ═══════════════════════════════════════════════════════════
+// ADMIN TIME OFF + DEPTS
+// ═══════════════════════════════════════════════════════════
+function AdminTimeOff({ timeoffRequests, setTimeoffRequests, agents }) {
+  const decide = (id, s) => { const u = timeoffRequests.map(r => r.id === id ? { ...r, status: s } : r); setTimeoffRequests(u); save(SK.timeoff, u); };
+  return <div className="fade-in"><div className="page-title">Time Off Requests</div><div className="page-sub">{timeoffRequests.filter(r => r.status === "pending").length} pending</div>
+    {!timeoffRequests.length ? <div className="panel"><div className="panel-body" style={{ textAlign: "center", color: "var(--text3)", padding: 40 }}>No requests</div></div>
+      : timeoffRequests.map(r => { const a = agents.find(x => x.id === r.agentId); return <div key={r.id} className="req-card"><div className="req-header"><span className="req-name">{a?.name || r.agentId}</span><span className={`req-status ${r.status}`}>{r.status}</span></div><div className="req-detail" style={{ marginBottom: 8 }}>{"\u{1F4C5}"} {r.dates?.join(", ")} · {r.reason || "No reason"}</div>{r.status === "pending" && <div style={{ display: "flex", gap: 8 }}><button className="btn btn-sm btn-primary" onClick={() => decide(r.id, "approved")}>{"\u2713"} Approve</button><button className="btn btn-sm btn-danger" onClick={() => decide(r.id, "denied")}>{"\u2715"} Deny</button></div>}</div>; })}
+  </div>;
+}
+
+function AdminDepts({ departments, setDepartments }) {
+  const upd = (id, v) => { const u = departments.map(d => d.id === id ? { ...d, minPerDay: Math.max(0, parseInt(v) || 0) } : d); setDepartments(u); save(SK.deptConfig, u); };
+  return <div className="fade-in"><div className="page-title">Department Settings</div><div className="page-sub">Minimum daily coverage</div><div className="panel"><div className="panel-body" style={{ padding: 0 }}>{departments.map(d => <div key={d.id} className="agent-row"><span style={{ fontSize: 18 }}>{d.icon}</span><div className="agent-name">{d.name}</div><div style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ fontSize: 11, color: "var(--text3)" }}>Min:</span><input className="form-input" type="number" min="0" max="20" value={d.minPerDay} onChange={e => upd(d.id, e.target.value)} style={{ width: 60, textAlign: "center", fontFamily: "'JetBrains Mono', monospace" }} /></div></div>)}</div></div></div>;
+}
+
+// ═══════════════════════════════════════════════════════════
+// ADMIN LINKS + IMPORT
+// ═══════════════════════════════════════════════════════════
+function AdminLinks({ agents, preferences, setPreferences, weekLabel }) {
+  const [baseUrl, setBaseUrl] = useState("https://yourusername.github.io/shiftiq/submit.html");
+  const [weekTag, setWeekTag] = useState(() => { const n = new Date(), m = new Date(n); m.setDate(n.getDate() - ((n.getDay() + 6) % 7) + 7); return m.toLocaleDateString("en-US", { month: "short", day: "numeric" }); });
+  const [copied, setCopied] = useState(false);
+  const [importData, setImportData] = useState("");
+  const [importResult, setImportResult] = useState(null);
+
+  const active = agents.filter(a => a.active !== false);
+
+  function generateLinks() {
+    return active.map(a => {
+      const token = Math.random().toString(36).slice(2, 8);
+      return { agent: a, url: `${baseUrl}?agent=${encodeURIComponent(a.id)}&token=${token}&week=${encodeURIComponent(weekTag)}` };
+    });
+  }
+
+  const links = useMemo(generateLinks, [active, baseUrl, weekTag]);
+
+  function copyAll() {
+    const text = links.map(l => `${l.agent.name}\n${l.url}`).join("\n\n");
+    navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); });
+  }
+
+  function copyTable() {
+    const rows = links.map(l => `${l.agent.name}\t${l.agent.id}\t${l.url}`);
+    navigator.clipboard.writeText("Name\tUsername\tLink\n" + rows.join("\n")).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); });
+  }
+
+  function handleImport() {
+    if (!importData.trim()) return;
+    const lines = importData.trim().split("\n");
+    const header = lines[0].toLowerCase();
+    const isTabSep = header.includes("\t");
+    const sep = isTabSep ? "\t" : ",";
+    const cols = lines[0].split(sep).map(c => c.trim().toLowerCase());
+
+    const agentCol = cols.indexOf("agent");
+    const prefCol = cols.indexOf("preferredshift");
+    const monCol = cols.indexOf("mon"); const tueCol = cols.indexOf("tue"); const wedCol = cols.indexOf("wed");
+    const thuCol = cols.indexOf("thu"); const friCol = cols.indexOf("fri"); const satCol = cols.indexOf("sat"); const sunCol = cols.indexOf("sun");
+    const toDateCol = cols.indexOf("timeoffdates"); const toReasonCol = cols.indexOf("timeoffreason");
+
+    if (agentCol === -1) { setImportResult({ ok: false, msg: "Could not find 'agent' column" }); return; }
+
+    let imported = 0;
+    const newPrefs = [...preferences];
+    const dayKeys = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const dayCols = [monCol, tueCol, wedCol, thuCol, friCol, satCol, sunCol];
+
+    for (let i = 1; i < lines.length; i++) {
+      const vals = lines[i].split(sep).map(v => v.trim());
+      const agentId = vals[agentCol];
+      if (!agentId) continue;
+
+      // Remove existing pref for this agent
+      const idx = newPrefs.findIndex(p => p.agentId === agentId);
+      if (idx >= 0) newPrefs.splice(idx, 1);
+
+      const pref = { agentId, days: {}, preferredShift: prefCol >= 0 ? (vals[prefCol] || "") : "" };
+      dayCols.forEach((col, di) => { if (col >= 0 && vals[col]) pref.days[dayKeys[di]] = vals[col]; });
+      newPrefs.push(pref);
+      imported++;
+    }
+
+    setPreferences(newPrefs);
+    save(SK.preferences, newPrefs);
+    setImportResult({ ok: true, msg: `Imported ${imported} agent preferences` });
+    setImportData("");
+  }
+
+  return <div className="fade-in">
+    <div className="page-title">{"\u{1F4E7}"} Agent Links & Import</div>
+    <div className="page-sub">Generate unique submission links for agents, then import their responses from Google Sheets</div>
+
+    {/* Config */}
+    <div className="panel">
+      <div className="panel-head"><span className="panel-title">Link Settings</span></div>
+      <div className="panel-body">
+        <div className="form-row">
+          <div className="form-group" style={{ flex: 2 }}>
+            <label className="form-label">Base URL (your hosted form)</label>
+            <input className="form-input" value={baseUrl} onChange={e => setBaseUrl(e.target.value)} style={{ width: "100%", fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }} />
           </div>
-          <div style={{marginBottom:10}}>
-            <label style={{fontSize:11,color:BA.textMuted,display:"block",marginBottom:4}}>University</label>
-            <input value={form.university} onChange={e=>setForm({...form,university:e.target.value})} placeholder="e.g. UCR, TEC..." style={{width:"100%",padding:"8px",background:BA.accent,border:`1px solid ${BA.border}`,borderRadius:6,color:BA.text,fontSize:12,fontFamily:"'Montserrat',sans-serif"}} />
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Week Of</label>
+            <input className="form-input" value={weekTag} onChange={e => setWeekTag(e.target.value)} style={{ width: "100%" }} />
           </div>
-          <div style={{marginBottom:10}}>
-            <label style={{fontSize:11,color:BA.textMuted,display:"block",marginBottom:4}}>Preferred work shift</label>
-            <select value={form.preferredShift} onChange={e=>setForm({...form,preferredShift:e.target.value})} style={{width:"100%",padding:"8px",background:BA.accent,border:`1px solid ${BA.border}`,borderRadius:6,color:BA.text,fontSize:12,fontFamily:"'Montserrat',sans-serif"}}>
-              {SHIFTS.filter(s=>s!=="OFF"&&s!=="VAC").map(s=><option key={s}>{s}</option>)}
-            </select>
-          </div>
-          <div style={{marginBottom:12}}>
-            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
-              <label style={{fontSize:11,color:BA.textMuted}}>Class schedule (blocked hours)</label>
-              <Btn onClick={addDay} variant="ghost" style={{padding:"3px 10px",fontSize:11}}>+ Add</Btn>
+        </div>
+      </div>
+    </div>
+
+    {/* Generated links */}
+    <div className="panel">
+      <div className="panel-head">
+        <span className="panel-title">Generated Links ({active.length} agents)</span>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button className="btn btn-sm btn-secondary" onClick={copyTable}>{copied ? "\u2705 Copied!" : "\u{1F4CB} Copy as Table"}</button>
+          <button className="btn btn-sm btn-primary" onClick={copyAll}>{copied ? "\u2705 Copied!" : "\u{1F4E7} Copy All Links"}</button>
+        </div>
+      </div>
+      <div className="panel-body" style={{ padding: 0, maxHeight: 400, overflowY: "auto" }}>
+        {links.map(l => (
+          <div key={l.agent.id} className="agent-row" style={{ gap: 8 }}>
+            <div className="agent-avatar">{l.agent.name.split(" ").map(n => n[0]).join("").slice(0, 2)}</div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontWeight: 600, fontSize: 13 }}>{l.agent.name}</div>
+              <div style={{ fontSize: 10, color: "var(--text3)", fontFamily: "'JetBrains Mono', monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.url}</div>
             </div>
-            {form.schedule.map((s,i)=>(
-              <div key={i} style={{display:"flex",gap:6,marginBottom:6,alignItems:"center"}}>
-                <select value={s.day} onChange={e=>updateDay(i,"day",e.target.value)} style={{flex:1,padding:"6px",background:BA.accent,border:`1px solid ${BA.border}`,borderRadius:5,color:BA.text,fontSize:11,fontFamily:"'Montserrat',sans-serif"}}>
-                  {DAYS.map(d=><option key={d}>{d}</option>)}
-                </select>
-                <input type="number" min={6} max={22} value={s.startHour} onChange={e=>updateDay(i,"startHour",e.target.value)} style={{width:48,padding:"6px",background:BA.accent,border:`1px solid ${BA.border}`,borderRadius:5,color:BA.text,fontSize:11,fontFamily:"'Montserrat',sans-serif"}} />
-                <span style={{fontSize:11,color:BA.textMuted}}>to</span>
-                <input type="number" min={6} max={23} value={s.endHour} onChange={e=>updateDay(i,"endHour",e.target.value)} style={{width:48,padding:"6px",background:BA.accent,border:`1px solid ${BA.border}`,borderRadius:5,color:BA.text,fontSize:11,fontFamily:"'Montserrat',sans-serif"}} />
-                <button onClick={()=>removeDay(i)} style={{background:"transparent",border:"none",color:BA.red,cursor:"pointer",fontSize:14}}>×</button>
-              </div>
-            ))}
+            <button className="btn btn-sm btn-secondary" onClick={() => navigator.clipboard.writeText(l.url)}>Copy</button>
           </div>
-          <div style={{marginBottom:14}}>
-            <label style={{fontSize:11,color:BA.textMuted,display:"block",marginBottom:4}}>Notes</label>
-            <textarea value={form.note} onChange={e=>setForm({...form,note:e.target.value})} rows={2} style={{width:"100%",padding:"8px",background:BA.accent,border:`1px solid ${BA.border}`,borderRadius:6,color:BA.text,fontSize:12,resize:"none",fontFamily:"'Montserrat',sans-serif"}} />
-          </div>
-          <Btn onClick={submit} variant="gold">{editId?"Update Exception":"Add Exception"}</Btn>
-          {editId && <Btn onClick={()=>{setEditId(null);setForm({agentId:"",university:"",active:true,schedule:[{day:"Monday",startHour:"8",endHour:"12"}],preferredShift:"3pm-11pm",note:""});}} variant="ghost" style={{marginLeft:8}}>Cancel</Btn>}
-        </Card>
-
-        <div>
-          {store.studyExceptions.length===0 && <div style={{textAlign:"center",color:BA.textMuted,padding:60,fontSize:14}}>No study exceptions added yet.</div>}
-          {store.studyExceptions.map(ex=>{
-            const ag=getAgent(ex.agentId);
-            return (
-              <Card key={ex.id} style={{marginBottom:12,opacity:ex.active?1:0.5}}>
-                <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
-                  <div>
-                    <div style={{fontWeight:700,color:BA.text,marginBottom:2}}>{ag?.name||"Unknown"}</div>
-                    <div style={{fontSize:12,color:BA.textMuted}}>{ag?.team}</div>
-                  </div>
-                  <div style={{display:"flex",gap:6,alignItems:"center"}}>
-                    <Badge color={ex.active?"green":"gray"}>{ex.active?"Active":"Inactive"}</Badge>
-                    <Btn onClick={()=>toggle(ex.id)} variant="ghost" style={{padding:"3px 10px",fontSize:11}}>{ex.active?"Disable":"Enable"}</Btn>
-                    <Btn onClick={()=>edit(ex)} variant="ghost" style={{padding:"3px 10px",fontSize:11}}>Edit</Btn>
-                    <Btn onClick={()=>del(ex.id)} variant="danger" style={{padding:"3px 10px",fontSize:11}}>Del</Btn>
-                  </div>
-                </div>
-                <div style={{marginTop:10,display:"flex",gap:16,flexWrap:"wrap",fontSize:12}}>
-                  <span style={{color:BA.textMuted}}>University: <strong style={{color:BA.text}}>{ex.university}</strong></span>
-                  <span style={{color:BA.textMuted}}>Preferred shift: <Badge color="purple">{ex.preferredShift}</Badge></span>
-                </div>
-                <div style={{marginTop:8,display:"flex",gap:8,flexWrap:"wrap"}}>
-                  {ex.schedule.map((s,i)=>(
-                    <span key={i} style={{background:BA.accent,padding:"3px 8px",borderRadius:5,fontSize:11,color:BA.text}}>{s.day.substring(0,3)} {s.startHour}:00–{s.endHour}:00</span>
-                  ))}
-                </div>
-                {ex.note && <div style={{marginTop:6,fontSize:11,color:BA.textMuted}}>{ex.note}</div>}
-              </Card>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function AgentsTab({store,update}) {
-  const [form,setForm]=useState({name:"",team:TEAMS[0],active:true});
-  const [search,setSearch]=useState("");
-  const [filterTeam,setFilterTeam]=useState("All");
-
-  const add=()=>{
-    if(!form.name.trim()) return;
-    update(s=>({...s,agents:[...s.agents,{...form,id:"a"+Date.now()}]}));
-    setForm({name:"",team:TEAMS[0],active:true});
-  };
-  const toggle=(id)=>update(s=>({...s,agents:s.agents.map(a=>a.id===id?{...a,active:!a.active}:a)}));
-  const del=(id)=>update(s=>({...s,agents:s.agents.filter(a=>a.id!==id)}));
-
-  const filtered=store.agents.filter(a=>(filterTeam==="All"||a.team===filterTeam)&&a.name.toLowerCase().includes(search.toLowerCase()));
-  const active=filtered.filter(a=>a.active).length;
-
-  return (
-    <div>
-      <h2 style={{fontSize:20,fontWeight:700,color:BA.text,marginBottom:4}}>Agent Management</h2>
-      <div style={{fontSize:12,color:BA.textMuted,marginBottom:20}}>Add, remove or deactivate team members</div>
-
-      <div style={{display:"grid",gridTemplateColumns:"350px 1fr",gap:20}}>
-        <Card>
-          <div style={{fontSize:14,fontWeight:700,color:BA.text,marginBottom:16}}>Add New Agent</div>
-          <div style={{marginBottom:10}}>
-            <label style={{fontSize:11,color:BA.textMuted,display:"block",marginBottom:4}}>Full Name</label>
-            <input value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="First Last" style={{width:"100%",padding:"9px",background:BA.accent,border:`1px solid ${BA.border}`,borderRadius:6,color:BA.text,fontSize:13,fontFamily:"'Montserrat',sans-serif"}} />
-          </div>
-          <div style={{marginBottom:16}}>
-            <label style={{fontSize:11,color:BA.textMuted,display:"block",marginBottom:4}}>Team</label>
-            <select value={form.team} onChange={e=>setForm({...form,team:e.target.value})} style={{width:"100%",padding:"9px",background:BA.accent,border:`1px solid ${BA.border}`,borderRadius:6,color:BA.text,fontSize:13,fontFamily:"'Montserrat',sans-serif"}}>
-              {TEAMS.map(t=><option key={t}>{t}</option>)}
-            </select>
-          </div>
-          <Btn onClick={add} variant="gold" style={{width:"100%",justifyContent:"center",display:"block",textAlign:"center"}}>Add Agent</Btn>
-          <div style={{marginTop:16,padding:"12px",background:BA.darker,borderRadius:8}}>
-            <div style={{fontSize:12,color:BA.textMuted}}>Total agents: <strong style={{color:BA.text}}>{store.agents.length}</strong></div>
-            <div style={{fontSize:12,color:BA.textMuted,marginTop:4}}>Active: <strong style={{color:BA.green}}>{store.agents.filter(a=>a.active).length}</strong></div>
-            <div style={{fontSize:12,color:BA.textMuted,marginTop:4}}>Inactive: <strong style={{color:BA.red}}>{store.agents.filter(a=>!a.active).length}</strong></div>
-          </div>
-        </Card>
-
-        <div>
-          <div style={{display:"flex",gap:10,marginBottom:14}}>
-            <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search agents..." style={{flex:1,padding:"9px 12px",background:BA.card,border:`1px solid ${BA.border}`,borderRadius:7,color:BA.text,fontSize:13,fontFamily:"'Montserrat',sans-serif"}} />
-            <select value={filterTeam} onChange={e=>setFilterTeam(e.target.value)} style={{padding:"9px 12px",background:BA.card,border:`1px solid ${BA.border}`,borderRadius:7,color:BA.text,fontSize:12,fontFamily:"'Montserrat',sans-serif"}}>
-              <option>All</option>
-              {TEAMS.map(t=><option key={t}>{t}</option>)}
-            </select>
-          </div>
-          <table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}>
-            <thead>
-              <tr style={{background:BA.darker}}>
-                {["Name","Team","Status","Actions"].map(h=>(
-                  <th key={h} style={{padding:"9px 12px",textAlign:"left",color:BA.textMuted,fontWeight:600,borderBottom:`1px solid ${BA.border}`}}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map(a=>(
-                <tr key={a.id} style={{borderBottom:`1px solid ${BA.border}`,opacity:a.active?1:0.5}}>
-                  <td style={{padding:"9px 12px",color:BA.text,fontWeight:500}}>{a.name}</td>
-                  <td style={{padding:"9px 12px"}}><Badge color="purple">{a.team.split("/")[0].trim()}</Badge></td>
-                  <td style={{padding:"9px 12px"}}><Badge color={a.active?"green":"gray"}>{a.active?"Active":"Inactive"}</Badge></td>
-                  <td style={{padding:"9px 12px",display:"flex",gap:6}}>
-                    <Btn onClick={()=>toggle(a.id)} variant="ghost" style={{padding:"3px 10px",fontSize:11}}>{a.active?"Deactivate":"Activate"}</Btn>
-                    <Btn onClick={()=>del(a.id)} variant="danger" style={{padding:"3px 10px",fontSize:11}}>Remove</Btn>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function CoverageTab({store}) {
-  const [weekKey,setWeekKey]=useState(store.currentWeek||getWeekKey(new Date()));
-  const schedule=store.schedules[weekKey]||{};
-  const agents=store.agents.filter(a=>a.active);
-  const weekDates=getWeekDates(weekKey);
-  const hours=Array.from({length:17},(_,i)=>i+6);
-
-  const getCoverage=(day,hour)=>{
-    return agents.filter(a=>{
-      const sh=schedule[a.id]?.[day];
-      return sh&&shiftHours[sh]&&shiftHours[sh].includes(hour);
-    }).length;
-  };
-
-  const maxCov=Math.max(...DAYS.flatMap(d=>hours.map(h=>getCoverage(d,h))),1);
-
-  const prevWeek=()=>{const d=new Date(weekKey);d.setDate(d.getDate()-7);setWeekKey(getWeekKey(d));};
-  const nextWeek=()=>{const d=new Date(weekKey);d.setDate(d.getDate()+7);setWeekKey(getWeekKey(d));};
-
-  const coverageColor=(n)=>{
-    if(n===0) return "#0d0212";
-    const pct=n/maxCov;
-    if(pct<0.3) return "#3B0A0A";
-    if(pct<0.6) return "#3B2500";
-    return "#052E1C";
-  };
-  const textColor=(n)=>{
-    if(n===0) return BA.border;
-    const pct=n/maxCov;
-    if(pct<0.3) return BA.red;
-    if(pct<0.6) return BA.gold;
-    return BA.green;
-  };
-
-  const totalByDay=DAYS.map(d=>agents.filter(a=>{const sh=schedule[a.id]?.[d];return sh&&sh!=="OFF"&&sh!=="VAC";}).length);
-
-  return (
-    <div>
-      <h2 style={{fontSize:20,fontWeight:700,color:BA.text,marginBottom:4}}>Queue Coverage Analysis</h2>
-      <div style={{fontSize:12,color:BA.textMuted,marginBottom:20}}>Hourly agent headcount per day</div>
-
-      <div style={{display:"flex",gap:8,marginBottom:20,alignItems:"center"}}>
-        <Btn onClick={prevWeek} variant="ghost">&#8592; Prev</Btn>
-        <div style={{padding:"8px 16px",background:BA.cardLight,borderRadius:7,fontSize:13,fontWeight:600,color:BA.gold,border:`1px solid ${BA.border}`}}>Week of {weekKey}</div>
-        <Btn onClick={nextWeek} variant="ghost">Next &#8594;</Btn>
-      </div>
-
-      <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:8,marginBottom:20}}>
-        {DAYS.map((d,i)=>(
-          <Card key={d} style={{textAlign:"center",padding:"12px 8px"}}>
-            <div style={{fontSize:11,color:BA.textMuted,marginBottom:2}}>{d.substring(0,3)}</div>
-            <div style={{fontSize:10,color:BA.textMuted,marginBottom:8}}>{weekDates[i]}</div>
-            <div style={{fontSize:24,fontWeight:800,color:totalByDay[i]>35?BA.green:totalByDay[i]>20?BA.gold:BA.red}}>{totalByDay[i]}</div>
-            <div style={{fontSize:10,color:BA.textMuted}}>active</div>
-          </Card>
         ))}
       </div>
+    </div>
 
-      <Card style={{overflowX:"auto",padding:"16px 10px"}}>
-        <div style={{fontSize:13,fontWeight:700,color:BA.text,marginBottom:14,padding:"0 8px"}}>Hourly heatmap — agents per hour</div>
-        <table style={{borderCollapse:"collapse",fontSize:11,minWidth:700}}>
-          <thead>
-            <tr>
-              <th style={{padding:"6px 10px",textAlign:"left",color:BA.textMuted,width:60}}>Hour</th>
-              {DAYS.map((d,i)=>(
-                <th key={d} style={{padding:"6px 8px",textAlign:"center",color:BA.gold,fontWeight:600,minWidth:90}}>
-                  {d.substring(0,3)}<br/><span style={{fontSize:9,color:BA.textMuted,fontWeight:400
+    {/* Import from Google Sheets */}
+    <div className="panel">
+      <div className="panel-head"><span className="panel-title">{"\u{1F4E5}"} Import from Google Sheets</span></div>
+      <div className="panel-body">
+        <p style={{ fontSize: 12, color: "var(--text2)", marginBottom: 12, lineHeight: 1.6 }}>
+          Open your Google Sheet with agent responses, select all data (Ctrl+A), copy (Ctrl+C), and paste below.
+          The importer reads the column headers automatically.
+        </p>
+        <textarea className="form-input" value={importData} onChange={e => setImportData(e.target.value)}
+          placeholder={"agent\tdisplayName\tweekOf\tpreferredShift\tmon\ttue\twed\tthu\tfri\tsat\tsun\ttimeoffDates\n" + "carlos.amador\tCarlos Amador\tApr-28\t9-5\tOFF\t9-5\t9-5\t..."}
+          style={{ width: "100%", minHeight: 120, fontFamily: "'JetBrains Mono', monospace", fontSize: 11, resize: "vertical" }} />
+        <div style={{ display: "flex", gap: 8, marginTop: 10, alignItems: "center" }}>
+          <button className="btn btn-primary" onClick={handleImport} disabled={!importData.trim()}>Import Preferences</button>
+          {importResult && <span style={{ fontSize: 12, color: importResult.ok ? "var(--accent)" : "var(--red)" }}>{importResult.msg}</span>}
+        </div>
+      </div>
+    </div>
+  </div>;
+}
+
+// ═══════════════════════════════════════════════════════════
+// AGENT PAGES
+// ═══════════════════════════════════════════════════════════
+function AgentMySchedule({ agent, schedule }) {
+  return <div className="fade-in"><div className="page-title">My Schedule</div><div className="page-sub">Your shifts this week</div><div className="my-sched">{DAYS.map((d, i) => {
+    const sid = schedule[d]?.[agent.id]; const s = SHIFTS.find(x => x.id === sid);
+    return <div key={d} className="my-day"><div className="my-day-label">{DAYS_FULL[i]}</div><div className="my-day-shift" style={{ background: sid === "OFF" ? "var(--bg)" : sid === "VAC" ? "rgba(139,92,246,0.12)" : shiftBg(sid), color: sid === "OFF" ? "var(--text3)" : sid === "VAC" ? "#a78bfa" : shiftColor(sid), border: `1px solid ${sid === "OFF" ? "var(--border)" : sid === "VAC" ? "rgba(139,92,246,0.3)" : shiftBorder(sid)}` }}>{sid === "OFF" ? "OFF" : sid === "VAC" ? "VACATION" : s ? s.label : "\u2014"}</div></div>;
+  })}</div></div>;
+}
+
+function AgentTeam({ agents, schedule, departments, me }) {
+  const dept = departments.find(d => d.id === me.dept); const da = agents.filter(a => a.dept === me.dept && a.active !== false);
+  return <div className="fade-in"><div className="page-title">Team Schedule</div><div className="page-sub">{dept?.icon} {dept?.name}</div><div className="panel"><div className="sched-grid"><table className="sched-table"><thead><tr><th style={{ textAlign: "left" }}>Agent</th>{DAYS.map(d => <th key={d}>{d}</th>)}</tr></thead><tbody>{da.map(a => <tr key={a.id} style={{ background: a.id === me.id ? "rgba(0,212,170,0.04)" : undefined }}><td style={{ fontSize: 12 }}>{a.name} {a.id === me.id && <span style={{ color: "var(--accent)", fontSize: 10 }}>(you)</span>}</td>{DAYS.map(d => <td key={d}><ShiftCell shiftId={schedule[d]?.[a.id]} /></td>)}</tr>)}</tbody></table></div></div></div>;
+}
+
+function AgentPrefs({ agent, preferences, setPreferences }) {
+  const my = preferences.find(p => p.agentId === agent.id) || { agentId: agent.id, days: {}, preferredShift: "" };
+  const isN = agent.dept === "ns-crew"; const avail = isN ? SHIFTS.filter(s => s.id === "10-6n") : SHIFTS.filter(s => s.id !== "10-6n");
+  const upd = (d, v) => { const u = preferences.filter(p => p.agentId !== agent.id); u.push({ ...my, days: { ...my.days, [d]: v } }); setPreferences(u); save(SK.preferences, u); };
+  const updS = v => { const u = preferences.filter(p => p.agentId !== agent.id); u.push({ ...my, preferredShift: v }); setPreferences(u); save(SK.preferences, u); };
+  return <div className="fade-in"><div className="page-title">My Preferences</div><div className="page-sub">Higher star power = higher priority</div>
+    <div style={{ marginBottom: 20 }}><div className="form-label" style={{ marginBottom: 8 }}>Preferred Shift</div><div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{avail.map(s => <button key={s.id} className="btn btn-sm" onClick={() => updS(s.id)} style={{ background: my.preferredShift === s.id ? shiftBg(s.id) : "var(--bg3)", color: my.preferredShift === s.id ? shiftColor(s.id) : "var(--text2)", border: `1px solid ${my.preferredShift === s.id ? shiftBorder(s.id) : "var(--border)"}` }}>{s.label}</button>)}</div></div>
+    <div className="form-label" style={{ marginBottom: 8 }}>Preferred Days Off</div><div className="pref-grid">{DAYS.map((d, i) => <div key={d} className="pref-day"><div className="pref-day-label">{DAYS_FULL[i]}</div><select className="form-select" style={{ width: "100%", fontSize: 11 }} value={my.days[d] || ""} onChange={e => upd(d, e.target.value)}><option value="">No pref</option><option value="OFF">OFF</option>{avail.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></div>)}</div></div>;
+}
+
+function AgentTimeOff({ agent, timeoffRequests: tor, setTimeoffRequests: setTor }) {
+  const [reason, setR] = useState(""); const [dates, setD] = useState("");
+  const my = tor.filter(r => r.agentId === agent.id);
+  const sub = () => { if (!dates.trim()) return; const u = [...tor, { id: Date.now().toString(), agentId: agent.id, dates: dates.split(",").map(d => d.trim()), reason: reason.trim(), status: "pending" }]; setTor(u); save(SK.timeoff, u); setR(""); setD(""); };
+  return <div className="fade-in"><div className="page-title">Time Off</div><div className="page-sub">Submit and track</div><div className="panel"><div className="panel-head"><span className="panel-title">New Request</span></div><div className="panel-body">
+    <div className="form-group" style={{ marginBottom: 12 }}><label className="form-label">Dates</label><input className="form-input" value={dates} onChange={e => setD(e.target.value)} placeholder="Mon, Tue" style={{ width: "100%" }} /></div>
+    <div className="form-group" style={{ marginBottom: 12 }}><label className="form-label">Reason</label><input className="form-input" value={reason} onChange={e => setR(e.target.value)} placeholder="Optional" style={{ width: "100%" }} /></div>
+    <button className="btn btn-primary" onClick={sub} disabled={!dates.trim()}>Submit</button>
+  </div></div>{my.length > 0 && <div>{my.map(r => <div key={r.id} className="req-card"><div className="req-header"><span className="req-detail">{"\u{1F4C5}"} {r.dates?.join(", ")}</span><span className={`req-status ${r.status}`}>{r.status}</span></div>{r.reason && <div className="req-detail">{r.reason}</div>}</div>)}</div>}</div>;
+}
+
+function AgentDocs({ agent, docs, setDocs }) {
+  const [t, setT] = useState(""); const [c, setC] = useState("");
+  const my = docs.filter(d => d.agentId === agent.id);
+  const add = () => { if (!t.trim()) return; const u = [...docs, { id: Date.now().toString(), agentId: agent.id, title: t.trim(), content: c.trim() }]; setDocs(u); save(SK.docs, u); setT(""); setC(""); };
+  return <div className="fade-in"><div className="page-title">Documents</div><div className="page-sub">College schedules, certifications, etc.</div><div className="panel"><div className="panel-head"><span className="panel-title">Add</span></div><div className="panel-body">
+    <div className="form-group" style={{ marginBottom: 12 }}><label className="form-label">Title</label><input className="form-input" value={t} onChange={e => setT(e.target.value)} placeholder="College Schedule Spring 2026" style={{ width: "100%" }} /></div>
+    <div className="form-group" style={{ marginBottom: 12 }}><label className="form-label">Details</label><textarea className="form-input" value={c} onChange={e => setC(e.target.value)} placeholder="Paste schedule..." style={{ width: "100%", minHeight: 100, resize: "vertical", fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }} /></div>
+    <button className="btn btn-primary" onClick={add} disabled={!t.trim()}>Save</button>
+  </div></div>{my.map(d => <div key={d.id} className="req-card"><div className="req-header"><span className="req-name">{"\u{1F4C4}"} {d.title}</span><button className="btn btn-sm btn-danger" onClick={() => { const u = docs.filter(x => x.id !== d.id); setDocs(u); save(SK.docs, u); }}>{"\u2715"}</button></div>{d.content && <pre style={{ fontSize: 11, color: "var(--text2)", whiteSpace: "pre-wrap", fontFamily: "'JetBrains Mono', monospace", marginTop: 6 }}>{d.content}</pre>}</div>)}</div>;
+}
+
+// ═══════════════════════════════════════════════════════════
+// MAIN APP
+// ═══════════════════════════════════════════════════════════
+export default function App() {
+  const [loaded, setLoaded] = useState(false);
+  const [role, setRole] = useState(null); const [me, setMe] = useState(null);
+  const [agents, setAgents] = useState([]); const [schedule, setSchedule] = useState({});
+  const [tor, setTor] = useState([]); const [prefs, setPrefs] = useState([]);
+  const [docs, setDocs] = useState([]); const [depts, setDepts] = useState(DEPARTMENTS);
+  const [conds, setConds] = useState([]);
+  const [lm, setLm] = useState("agent"); const [lu, setLu] = useState(""); const [lp, setLp] = useState(""); const [le, setLe] = useState("");
+  const [ap, setAp] = useState("schedule"); const [agp, setAgp] = useState("my-schedule");
+
+  useEffect(() => { (async () => {
+    const [a, s, t, p, d, dc, cn] = await Promise.all([load(SK.agents, []), load(SK.schedule, {}), load(SK.timeoff, []), load(SK.preferences, []), load(SK.deptConfig, DEPARTMENTS), load(SK.docs, []), load(SK.conditions, [])]);
+    setAgents(a); setSchedule(s); setTor(t); setPrefs(p); setDepts(d.length ? d : DEPARTMENTS); setDocs(dc); setConds(cn); setLoaded(true);
+  })(); }, []);
+
+  const login = () => { setLe("");
+    if (lm === "admin") { if (lp === "0000") setRole("admin"); else setLe("Invalid admin PIN"); }
+    else { const u = lu.trim().toLowerCase(); const a = agents.find(x => x.id === u); if (!a) { setLe("Not found \u2014 use Firstname.Lastname"); return; } if (a.pin !== lp) { setLe("Invalid PIN"); return; } setMe(a); setRole("agent"); }
+  };
+  const logout = () => { setRole(null); setMe(null); setLu(""); setLp(""); setLe(""); };
+  const wk = useMemo(() => { const n = new Date(), m = new Date(n); m.setDate(n.getDate() - ((n.getDay() + 6) % 7)); const s = new Date(m); s.setDate(m.getDate() + 6); return `${m.toLocaleDateString("en-US", { month: "short", day: "numeric" })} \u2013 ${s.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`; }, []);
+
+  if (!loaded) return <div className="app" style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100vh" }}><style>{css}</style><div style={{ fontFamily: "'JetBrains Mono', monospace", color: "var(--accent)" }}>Loading ShiftIQ...</div></div>;
+
+  if (!role) return <div className="app"><style>{css}</style><div className="login-wrap"><div className="login-bg" /><div className="login-card fade-in">
+    <div className="login-logo">Shift<span>IQ</span></div><div className="login-sub">Agent Scheduling Platform · v2</div>
+    {lm === "admin" ? <><label className="login-label">Admin PIN</label><input className="login-input" type="password" value={lp} onChange={e => setLp(e.target.value.replace(/\D/g, "").slice(0, 4))} onKeyDown={e => e.key === "Enter" && login()} placeholder="4-digit admin PIN" maxLength={4} style={{ letterSpacing: "0.3em", textAlign: "center" }} /></>
+      : <><label className="login-label">Username</label><input className="login-input" value={lu} onChange={e => setLu(e.target.value)} onKeyDown={e => e.key === "Enter" && document.getElementById("pi")?.focus()} placeholder="firstname.lastname" /><label className="login-label">PIN</label><input className="login-input" id="pi" type="password" value={lp} onChange={e => setLp(e.target.value.replace(/\D/g, "").slice(0, 4))} onKeyDown={e => e.key === "Enter" && login()} placeholder="4-digit PIN" maxLength={4} style={{ letterSpacing: "0.3em" }} /></>}
+    {le && <div className="login-err">{le}</div>}
+    <button className="login-btn" onClick={login}>{lm === "admin" ? "Enter Admin Panel" : "Sign In"}</button>
+    <div className="login-toggle">{lm === "admin" ? "Agent?" : "Admin?"}<button onClick={() => { setLm(lm === "admin" ? "agent" : "admin"); setLe(""); setLp(""); }}>Switch to {lm === "admin" ? "Agent" : "Admin"}</button></div>
+  </div></div></div>;
+
+  if (role === "admin") {
+    const nav = [{ id: "schedule", l: "\u{1F4C5} Schedule" }, { id: "roster", l: "\u{1F465} Roster" }, { id: "conditions", l: "\u2699\uFE0F Conditions" }, { id: "ai", l: "\u{1F916} AI Scheduler" }, { id: "links", l: "\u{1F4E7} Links" }, { id: "timeoff", l: "\u{1F3D6}\uFE0F Time Off" }, { id: "departments", l: "\u{1F3E2} Departments" }];
+    return <div className="app"><style>{css}</style>
+      <div className="topbar"><div className="topbar-logo">Shift<span>IQ</span></div><div className="topbar-sep" /><span className="topbar-role admin">Admin</span><div className="topbar-right"><span className="topbar-user">{wk}</span><button className="topbar-btn" onClick={logout}>Logout</button></div></div>
+      <div className="nav">{nav.map(n => <button key={n.id} className={`nav-btn ${ap === n.id ? "active" : ""}`} onClick={() => setAp(n.id)}>{n.l}</button>)}</div>
+      <div className="page">
+        {ap === "schedule" && <AdminSchedule agents={agents} schedule={schedule} setSchedule={setSchedule} departments={depts} weekLabel={wk} conditions={conds} />}
+        {ap === "roster" && <AdminRoster agents={agents} setAgents={setAgents} departments={depts} conditions={conds} />}
+        {ap === "conditions" && <AdminConditions agents={agents} conditions={conds} setConditions={setConds} />}
+        {ap === "ai" && <AdminAI agents={agents} schedule={schedule} setSchedule={setSchedule} preferences={prefs} departments={depts} conditions={conds} />}
+        {ap === "timeoff" && <AdminTimeOff timeoffRequests={tor} setTimeoffRequests={setTor} agents={agents} />}
+        {ap === "links" && <AdminLinks agents={agents} preferences={prefs} setPreferences={setPrefs} weekLabel={wk} />}
+        {ap === "departments" && <AdminDepts departments={depts} setDepartments={setDepts} />}
+      </div>
+    </div>;
+  }
+
+  if (role === "agent" && me) {
+    const nav = [{ id: "my-schedule", l: "\u{1F4C5} My Schedule" }, { id: "team", l: "\u{1F465} Team" }, { id: "preferences", l: "\u2B50 Preferences" }, { id: "timeoff", l: "\u{1F3D6}\uFE0F Time Off" }, { id: "docs", l: "\u{1F4C4} Documents" }];
+    return <div className="app"><style>{css}</style>
+      <div className="topbar"><div className="topbar-logo">Shift<span>IQ</span></div><div className="topbar-sep" /><span className="topbar-role agent">Agent</span><div className="topbar-right"><span className="topbar-user">{me.name}</span><Stars value={me.stars || 3} size={12} /><button className="topbar-btn" onClick={logout}>Logout</button></div></div>
+      <div className="nav">{nav.map(n => <button key={n.id} className={`nav-btn ${agp === n.id ? "active" : ""}`} onClick={() => setAgp(n.id)}>{n.l}</button>)}</div>
+      <div className="page">
+        {agp === "my-schedule" && <AgentMySchedule agent={me} schedule={schedule} />}
+        {agp === "team" && <AgentTeam agents={agents} schedule={schedule} departments={depts} me={me} />}
+        {agp === "preferences" && <AgentPrefs agent={me} preferences={prefs} setPreferences={setPrefs} />}
+        {agp === "timeoff" && <AgentTimeOff agent={me} timeoffRequests={tor} setTimeoffRequests={setTor} />}
+        {agp === "docs" && <AgentDocs agent={me} docs={docs} setDocs={setDocs} />}
+      </div>
+    </div>;
+  }
+  return null;
+}
